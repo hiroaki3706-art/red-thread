@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<title>赤い糸：立件（試作版）</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#14100e;color:#f3ece4;font-family:'Hiragino Kaku Gothic ProN','Noto Sans JP',system-ui,sans-serif;display:flex;justify-content:center;min-height:100dvh}
+main{width:min(440px,100%);padding:12px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;justify-content:space-between;align-items:center;font-size:.85rem;gap:8px}
+.bar{height:14px;background:#2a211b;border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:#e63946;transition:width .5s}
+.big{font-size:1.35rem;font-weight:900}
+.formula{min-height:58px;text-align:center}.formula b{font-size:1.6rem;color:#e9c46a}.formula small{display:block;color:#52d1c2;font-weight:800;min-height:1.2em}
+.board{position:relative;display:grid;grid-template-columns:repeat(5,1fr);gap:7px;touch-action:none;user-select:none}
+.card{aspect-ratio:1/1.12;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#1c1410;border:3px solid transparent;cursor:pointer}
+.card b{font-size:1.55rem;line-height:1}.card span{font-size:1.15rem}.card small{font-size:.62rem;font-weight:800}
+.p0{background:#f4978e}.p1{background:#90dbf4}.p2{background:#f9d976}.p3{background:#b9e4a6}
+.card.on{border-color:#fff;transform:scale(1.08)}.card.can{box-shadow:0 0 0 2px #fff8}
+.card.fresh{animation:drop .35s ease-out}@keyframes drop{from{opacity:0;transform:translateY(-30px)}}
+svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+polyline{fill:none;stroke:#e63946;stroke-width:5;opacity:.65;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 2px 3px #000)}
+button.btn{font:inherit;color:#f3ece4;background:#2a211b;border:1px solid #6b5540;border-radius:8px;padding:8px 14px;cursor:pointer}
+button.btn:disabled{opacity:.4}button.on{background:#e63946}
+.tools{display:flex;flex-wrap:wrap;gap:6px;font-size:.76rem;min-height:26px}.tools span{border:1px dashed #6b5540;border-radius:6px;padding:2px 8px}
+.help{font-size:.76rem;color:#b5a89c;line-height:1.7}
+.over{position:fixed;inset:0;background:#000d;display:none;align-items:center;justify-content:center;padding:16px;z-index:5}
+.over.show{display:flex}.panel{background:#1f1814;border:2px solid #e63946;border-radius:14px;padding:20px;width:min(400px,100%);text-align:center;display:grid;gap:10px}
+.pick{text-align:left;width:100%}
+.pop{position:fixed;left:0;right:0;top:38%;text-align:center;font-size:3.6rem;font-weight:900;color:#fff;text-shadow:0 0 14px #e63946,0 4px 0 #000;pointer-events:none;animation:pop .9s ease-out forwards;z-index:4}
+@keyframes pop{0%{opacity:0;transform:scale(2)}20%,70%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateY(-40px)}}
+</style>
+</head>
+<body>
+<main>
+  <div class="row"><span id="caseNo"></span><span id="best"></span></div>
+  <div class="row"><span>確信度 <span class="big" id="now"></span> / <span id="target"></span></span><span id="hands"></span></div>
+  <div class="bar"><i id="fill"></i></div>
+  <div class="formula" id="formula"></div>
+  <div class="board" id="board"></div>
+  <div class="row"><button class="btn" id="swap"></button><button class="btn" id="restart">最初から</button></div>
+  <div class="tools" id="tools"></div>
+  <p class="help">指でなぞって <b>3枚以上</b> つなぐ。<b>色（人物）か絵（現場）が同じ</b>カードへ、斜めも可。<br>
+  得点＝数字の合計 ×（枚数−1）。<b>数字が小→大</b>（時系列）、<b>全部同じ色</b>、<b>全部同じ絵</b> はそれぞれ ×2。重ねると掛け算。</p>
+</main>
+<div class="over" id="over"><div class="panel" id="panel"></div></div>
+<script type="module">
+import * as L from './logic.js';
+const $ = (id) => document.getElementById(id);
+const NAMES = ['執事', '医師', '秘書', '記者'];
+const BEST = 'redthread-proto-best';
+const readBest = () => { try { return Number(localStorage.getItem(BEST)) || 0; } catch { return 0; } };
+const saveBest = (n) => { try { localStorage.setItem(BEST, String(n)); } catch { /* 保存できなくても遊べる */ } };
+let s, path = [], dragging = false, swapping = false;
+
+function start() {
+  s = { caseNo: 0, tools: [], total: 0 };
+  $('over').classList.remove('show');
+  nextCase();
+}
+function nextCase() {
+  Object.assign(s, { board: L.newBoard(), now: 0, hands: L.HANDS + (s.tools.includes('partner') ? 1 : 0), swaps: L.SWAPS });
+  path = []; swapping = false; render();
+}
+function render() {
+  $('caseNo').textContent = `事件 ${s.caseNo + 1} / ${L.TARGETS.length}`;
+  $('best').textContent = `最高 ${readBest()}`;
+  $('now').textContent = s.now;
+  $('target').textContent = L.TARGETS[s.caseNo];
+  $('hands').textContent = `残りの糸 ${'🧵'.repeat(s.hands)}`;
+  $('fill').style.width = `${Math.min(100, (s.now / L.TARGETS[s.caseNo]) * 100)}%`;
+  $('swap').textContent = swapping ? '交換するカードをタップ（やめる）' : `🔄 1枚交換（あと${s.swaps}）`;
+  $('swap').disabled = !s.swaps;
+  $('swap').classList.toggle('on', swapping);
+  $('tools').innerHTML = s.tools.map((t) => `<span title="${L.TOOLS[t].desc}">${L.TOOLS[t].icon} ${L.TOOLS[t].name}</span>`).join('');
+  $('board').innerHTML = s.board.map((c, i) => `<div class="card p${c.who} ${c.fresh ? 'fresh' : ''}" data-i="${i}"><small>${NAMES[c.who]}</small><b>${c.time}</b><span>${L.PLACES[c.where]}</span></div>`).join('') + '<svg></svg>';
+  s.board.forEach((c) => delete c.fresh);
+  preview();
+}
+function preview() {
+  const cells = [...document.querySelectorAll('.card')];
+  cells.forEach((el, i) => {
+    el.classList.toggle('on', path.includes(i));
+    el.classList.toggle('can', dragging && L.canExtend(s.board, path, i, s.tools));
+  });
+  const box = $('board').getBoundingClientRect();
+  const points = path.map((i) => { const r = cells[i].getBoundingClientRect(); return `${r.x - box.x + r.width / 2},${r.y - box.y + r.height / 2}`; });
+  $('board').querySelector('svg').innerHTML = path.length > 1 ? `<polyline points="${points.join(' ')}"/>` : '';
+  const r = L.score(s.board, path, s.tools);
+  $('formula').innerHTML = path.length
+    ? `<b>${r.points} × ${r.mult} = ${r.total}</b><small>${path.length < L.MIN_LEN ? `あと${L.MIN_LEN - path.length}枚` : r.combos.join('　')}</small>`
+    : '<small>カードをなぞって糸を引こう</small>';
+}
+function pop(text) {
+  const el = Object.assign(document.createElement('div'), { className: 'pop', textContent: text });
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 900);
+}
+function commit() {
+  if (path.length < L.MIN_LEN) { path = []; preview(); return; }
+  const r = L.score(s.board, path, s.tools);
+  s.now += r.total; s.total += r.total; s.hands--;
+  s.board = L.collapse(s.board, path);
+  path = [];
+  pop(r.combos.length >= 2 ? `大逆転 +${r.total}` : r.combos.length ? `決定的 +${r.total}` : `+${r.total}`);
+  saveBest(Math.max(readBest(), s.total));
+  render();
+  if (s.now >= L.TARGETS[s.caseNo]) win();
+  else if (!s.hands) end(false);
+}
+function panel(html) { $('panel').innerHTML = html; $('over').classList.add('show'); }
+function win() {
+  if (s.caseNo === L.TARGETS.length - 1) return end(true);
+  const pool = Object.keys(L.TOOLS).filter((t) => !s.tools.includes(t)).sort(() => Math.random() - 0.5).slice(0, 3);
+  panel(`<h2>立件成功！</h2><p>道具を1つ選んで次の事件へ</p>${pool.map((t) => `<button class="btn pick" data-tool="${t}"><b>${L.TOOLS[t].icon} ${L.TOOLS[t].name}</b><br><small>${L.TOOLS[t].desc}</small></button>`).join('')}`);
+}
+function end(won) {
+  panel(`<h2>${won ? '全事件を立件！' : '証拠不十分…'}</h2><p>事件 ${s.caseNo + 1} / 合計 <b class="big">${s.total}</b></p><button class="btn on" data-again>もう一度</button>`);
+}
+$('panel').addEventListener('click', (e) => {
+  const tool = e.target.closest('[data-tool]')?.dataset.tool;
+  if (tool) { s.tools.push(tool); s.caseNo++; $('over').classList.remove('show'); nextCase(); }
+  if (e.target.closest('[data-again]')) start();
+});
+const cellAt = (e) => {
+  const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('.card');
+  if (!el) return null;
+  // 斜めになぞる時に隣のカードを拾わないよう、中央寄りだけ反応させる
+  const r = el.getBoundingClientRect();
+  return Math.hypot(e.clientX - r.x - r.width / 2, e.clientY - r.y - r.height / 2) < r.width * 0.45 ? Number(el.dataset.i) : null;
+};
+$('board').addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.card');
+  if (!el) return;
+  e.preventDefault();
+  const i = Number(el.dataset.i);
+  if (swapping) { s.board[i] = { ...L.randomCard(), fresh: true }; s.swaps--; swapping = false; render(); return; }
+  dragging = true; path = [i]; preview();
+});
+window.addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  const i = cellAt(e);
+  if (i === null) return;
+  if (i === path[path.length - 2]) path.pop();
+  else if (L.canExtend(s.board, path, i, s.tools)) path.push(i);
+  else return;
+  preview();
+});
+window.addEventListener('pointerup', () => { if (dragging) { dragging = false; commit(); } });
+window.addEventListener('pointercancel', () => { dragging = false; path = []; preview(); });
+$('swap').addEventListener('click', () => { swapping = !swapping; render(); });
+$('restart').addEventListener('click', start);
+start();
+</script>
+</body>
+</html>
