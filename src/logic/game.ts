@@ -3,6 +3,7 @@ import { CREDIBILITY, SCORE, TOTAL_CASES, TURN_OVERFLOW } from '../constants';
 import { createRng, dailySeedFromDate } from '../rng';
 import type { AchievementId, ContradictionPair, RunState, Suspect } from '../types';
 import { cardsConflict } from './claims';
+import { caseRank } from './rank';
 
 export function createRun(seed: number, dailyDate?: string): RunState {
   const daily = dailyDate !== undefined;
@@ -103,7 +104,8 @@ export function accuse(run: RunState, suspectId: string): AccuseResult {
 
   const fatalSolved = c.contradictions.every((p) => !p.isFatal || p.solved);
   const perfect = c.wrongLinksThisCase === 0 && fatalSolved;
-  const turnsBonus = c.turnsLeft * SCORE.perTurnLeft;
+  // 当てずっぽうの告発が推理より高得点にならないように、決め手を暴いた時だけ加点する
+  const turnsBonus = fatalSolved ? c.turnsLeft * SCORE.perTurnLeft : 0;
   const base = SCORE.solveBase + c.caseNum * SCORE.perCase;
   const multiplier = run.perks.includes('reputation') ? SCORE.reputationMultiplier : 1;
   const gained = Math.round((base + turnsBonus + (perfect ? SCORE.perfect : 0)) * multiplier);
@@ -111,7 +113,17 @@ export function accuse(run: RunState, suspectId: string): AccuseResult {
   run.score += gained;
   run.solvedCases++;
   if (perfect) run.perfectCases++;
-  run.lastCleared = { caseNum: c.caseNum, culprit: suspect, scoreGained: gained, perfect, turnsBonus };
+  const rank = caseRank(c);
+  (run.ranks ??= []).push(rank);
+  run.lastCleared = {
+    caseNum: c.caseNum,
+    culprit: suspect,
+    scoreGained: gained,
+    perfect,
+    turnsBonus,
+    rank,
+    confession: fatalSolved ? c.confession : '',
+  };
 
   const achievements: AchievementId[] = ['first_solve'];
   if (perfect) achievements.push('perfect_case');

@@ -1,4 +1,5 @@
 import { STORAGE_KEYS } from './constants';
+import { LANG, t } from './i18n';
 import type { MetaStats, RunState } from './types';
 
 const emptyMeta = (): MetaStats => ({
@@ -9,6 +10,8 @@ const emptyMeta = (): MetaStats => ({
   achievements: [],
   dailyClearedDates: [],
 });
+
+const RUN_KEY = LANG === 'ja' ? STORAGE_KEYS.run : `${STORAGE_KEYS.run}-${LANG}`;
 
 let reportError: (message: string) => void = () => {};
 
@@ -29,7 +32,7 @@ function write(key: string, value: string): void {
     localStorage.setItem(key, value);
   } catch {
     reportError(
-      '進行状況を保存できませんでした。ブラウザの保存容量がいっぱいか、保存が禁止されています。プライベートモードを解除するか、不要なサイトデータを削除してください。',
+      t('進行状況を保存できませんでした。ブラウザの保存容量がいっぱいか、保存が禁止されています。プライベートモードを解除するか、不要なサイトデータを削除してください。', 'Could not save: browser storage is full or blocked. Leave private mode or clear unused site data.'),
     );
   }
 }
@@ -51,19 +54,19 @@ export function saveMeta(meta: MetaStats): void {
 }
 
 export function loadRun(): RunState | null {
-  const data = parse(read(STORAGE_KEYS.run)) as RunState | null;
+  const data = parse(read(RUN_KEY)) as RunState | null;
   return data?.currentCase?.cards && data.phase ? data : null;
 }
 
 export function saveRun(run: RunState): void {
-  write(STORAGE_KEYS.run, JSON.stringify(run));
+  write(RUN_KEY, JSON.stringify(run));
 }
 
 export function clearRun(): void {
   try {
-    localStorage.removeItem(STORAGE_KEYS.run);
+    localStorage.removeItem(RUN_KEY);
   } catch {
-    reportError('セーブを削除できませんでした。ブラウザのサイトデータ設定を確認してください。');
+    reportError(t('セーブを削除できませんでした。ブラウザのサイトデータ設定を確認してください。', 'Could not delete the save. Check your browser\'s site data settings.'));
   }
 }
 

@@ -69,7 +69,7 @@ export type Claim =
   | { type: 'recording'; id: string }
   | { type: 'invalidRecording'; id: string };
 
-export type Deed = 'enterCrimeRoom' | 'useDevice' | 'touchWeapon' | 'callWitness' | 'changeClothes';
+export type Deed = 'enterCrimeRoom' | 'useDevice' | 'touchWeapon' | 'callWitness' | 'changeClothes' | 'metVictim' | 'openSafe' | 'prepareWeapon' | 'talkVictim' | 'hurtAtDinner';
 
 export interface ContradictionPair {
   id: string;
@@ -110,6 +110,8 @@ export interface CaseData {
   settingDesc: string;
   victimName: string;
   crimeTime: string;
+  /** 古い保存データには無い */
+  confession?: string;
   crimeRoom: string;
   weapon: string;
   suspects: Suspect[];
@@ -139,13 +141,20 @@ export interface RunState {
   currentCase: CaseData;
   /** 再開時に戻る画面 */
   phase: RunPhase;
+  /** 解決した事件のランクを順に記録（古い保存データには無い） */
+  ranks?: Rank[];
   lastCleared: ClearedInfo | null;
   draftOptions: PerkId[];
 }
 
 export type RunPhase = 'board' | 'caseClear' | 'perkDraft';
 
+export type Rank = 'S' | 'A' | 'B' | 'C';
+
 export interface ClearedInfo {
+  rank?: Rank;
+  /** 決め手を暴けなかった時は空 */
+  confession?: string;
   caseNum: number;
   culprit: Suspect;
   scoreGained: number;

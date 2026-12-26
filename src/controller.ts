@@ -1,5 +1,7 @@
 import { sfx, toggleMute } from './audio';
+import { SEED_PARAM } from './constants';
 import { generateCase, layoutBoardCards } from './caseGen';
+import { switchLang, t } from './i18n';
 import { PERKS } from './data';
 import { accuse, createRun, linkCards } from './logic/game';
 import { createRng, parseSeed, todayDateStr } from './rng';
@@ -8,7 +10,7 @@ import { resetCaseUi, state } from './state';
 import type { Modal } from './state';
 import { clearRun, isTutorialSeen, loadRun, markTutorialSeen, saveMeta, saveRun } from './storage';
 import type { AchievementId, PerkId, StickyNote } from './types';
-import { showAchievement, showToast } from './ui/toast';
+import { showAchievement, showCutIn, showToast } from './ui/toast';
 import { render } from './views/render';
 
 const SHAKE_MS = 450;
@@ -48,15 +50,30 @@ export function startRun(daily: boolean, seedText = state.seedInput, date = toda
   saveMeta(state.meta);
   state.run = createRun(daily ? 0 : parseSeed(seedText), daily ? date : undefined);
   resetCaseUi();
+  // 使い終わった挑戦状は残さない
+  if (state.challengeSeed !== null) {
+    state.challengeSeed = null;
+    state.seedInput = '';
+    // 始めるまではURLに残し、再読み込みしても挑戦状が消えないようにする
+    const url = new URL(location.href);
+    url.searchParams.delete(SEED_PARAM);
+    history.replaceState(null, '', url);
+  }
   enterBoard();
   persist();
   sfx.reveal();
   render();
 }
 
-export function requestStart(daily: boolean): void {
+export function requestStart(daily: boolean, date = todayDateStr()): void {
+  state.pendingDate = date;
   if (loadRun()) openModal(daily ? 'confirmDaily' : 'confirmNew');
-  else startRun(daily);
+  else startRun(daily, state.seedInput, date);
+}
+
+export function changeLang(): void {
+  persist();
+  switchLang();
 }
 
 export function retryRun(): void {
@@ -69,7 +86,7 @@ export function retryRun(): void {
 export function resumeRun(): void {
   const saved = loadRun();
   if (!saved) {
-    showToast('保存された捜査が見つかりません。「新しい捜査を開始」から始めてください。', 'bad');
+    showToast(t('保存された捜査が見つかりません。「新しい捜査を開始」から始めてください。', 'No saved investigation found. Start with "New investigation".'), 'bad');
     render();
     return;
   }
@@ -96,19 +113,19 @@ export function link(idA: string, idB: string): void {
   switch (result.kind) {
     case 'noTurns':
       sfx.snap();
-      showToast('残りターンがありません。「犯人を告発する」で結論を出してください。', 'bad');
+      showToast(t('残りターンがありません。「犯人を告発する」で結論を出してください。', 'No turns left. Use "Accuse" to reach a verdict.'), 'bad');
       break;
     case 'weakClash':
       sfx.pin();
-      showToast('確かに食い違いますが、これは決め手になりません（ターンは減りません）。客観的な記録を探してください。');
+      showToast(t('確かに食い違いますが、これは決め手になりません（ターンは減りません）。客観的な記録を探してください。', 'These do conflict, but prove nothing (no turn lost). Look for a hard record.'));
       break;
     case 'wrong':
       sfx.snap();
       state.shakingIds = new Set([idA, idB]);
       showToast(
         result.absorbed
-          ? '⚡ 刑事の勘が発動！今回はターンが減りません。'
-          : 'この2枚は両立します（残りターン -1）。時刻・場所・行動の食い違いを探してください。',
+          ? t('⚡ 刑事の勘が発動！今回はターンが減りません。', '⚡ Hunch! No turn lost this time.')
+          : t('この2枚は両立します（残りターン -1）。時刻・場所・行動の食い違いを探してください。', 'Both can be true (-1 turn). Look for clashing times, places or actions.'),
         'bad',
       );
       setTimeout(() => {
@@ -118,6 +135,7 @@ export function link(idA: string, idB: string): void {
       break;
     case 'solved':
       sfx.contradiction();
+      showCutIn(result.pair.isFatal ? t('決定的矛盾！', 'CHECKMATE!') : t('矛盾！', 'LIAR!'));
       state.lastContradiction = result.pair;
       result.unlocked.forEach((id) => state.newlyUnlockedIds.add(id));
       unlock(result.achievements);
@@ -157,7 +175,7 @@ export function accuseSuspect(suspectId: string): void {
       clearRun();
       state.screen = 'runEnd';
     } else {
-      showToast(`誤認逮捕！${result.suspect.name}は潔白でした（信頼度 残り${run.credibility}）`, 'bad');
+      showToast(t(`誤認逮捕！${result.suspect.name}は潔白でした（信頼度 残り${run.credibility}）`, `Wrong arrest! ${result.suspect.name} is innocent (trust left: ${run.credibility})`), 'bad');
     }
   } else {
     sfx.solve();
@@ -227,13 +245,13 @@ export function usePerk(perkId: PerkId): void {
       ? c.cards.find((x) => x.unlocked && x.isLie && !x.solved)?.id
       : c.contradictions.find((p) => !p.solved && isOpen(p.cardA) && isOpen(p.cardB))?.cardB;
   if (!target) {
-    showToast('今ボードにあるカードには、反応する対象がありません。');
+    showToast(t('今ボードにあるカードには、反応する対象がありません。', 'Nothing on the board reacts right now.'));
     return;
   }
   c.perkUsedThisCase[perkId] = true;
   c.highlightedHintCardId = target;
   sfx.reveal();
-  showToast(`${PERKS[perkId].icon} ${PERKS[perkId].name}：光っているカードに注目してください。`, 'good');
+  showToast(t(`${PERKS[perkId].icon} ${PERKS[perkId].name}：光っているカードに注目してください。`, `${PERKS[perkId].icon} ${PERKS[perkId].name}: check the glowing card.`), 'good');
   persist();
   render();
 }
@@ -264,8 +282,8 @@ export function deleteNote(noteId: string): void {
   c.notes = c.notes.filter((n) => n !== note);
   persist();
   render();
-  showToast('付箋を削除しました。', 'info', {
-    label: '元に戻す',
+  showToast(t('付箋を削除しました。', 'Note deleted.'), 'info', {
+    label: t('元に戻す', 'Undo'),
     run: () => {
       // 別の事件に移った後は戻さない
       if (state.run?.currentCase !== c) return;
@@ -300,14 +318,14 @@ async function copy(text: string, done: string): Promise<void> {
     await navigator.clipboard.writeText(text);
     showToast(done, 'good');
   } catch {
-    showToast(`コピーできませんでした。ブラウザがコピーを許可していません。次の内容を手で控えてください：${text}`, 'bad');
+    showToast(t(`コピーできませんでした。ブラウザがコピーを許可していません。次の内容を手で控えてください：${text}`, `Could not copy: the browser blocked it. Please copy this by hand: ${text}`), 'bad');
   }
 }
 
 export function copySeed(): void {
-  if (state.run) void copy(String(state.run.seed), `事件番号 ${state.run.seed} をコピーしました`);
+  if (state.run) void copy(String(state.run.seed), t(`事件番号 ${state.run.seed} をコピーしました`, `Copied case number ${state.run.seed}`));
 }
 
 export function shareResult(): void {
-  if (state.run) void copy(buildShareText(state.run), '結果をコピーしました！');
+  if (state.run) void copy(buildShareText(state.run, state.meta.dailyClearedDates), t('結果をコピーしました！', 'Result copied!'));
 }

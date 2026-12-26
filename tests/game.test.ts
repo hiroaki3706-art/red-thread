@@ -13,6 +13,12 @@ describe('告発', () => {
     expect(run.score).toBe(score);
   });
 
+  it('決め手を暴かずに当てても残りターンは加点しない', () => {
+    const run = createRun(123);
+    accuse(run, culpritId(run));
+    expect(run.lastCleared?.turnsBonus).toBe(0);
+  });
+
   it('信頼度がなくなると終了する', () => {
     const run = createRun(0, '2026-01-01');
     const innocents = run.currentCase.suspects.filter((s) => !s.isCulprit);

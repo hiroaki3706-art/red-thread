@@ -1,4 +1,6 @@
 import { SETTINGS, SUSPECT_POOL } from './data';
+import { t } from './i18n';
+import { CONFESSIONS } from './logic/motives';
 import { ALIBI_PATTERNS, EXCUSE_PATTERNS, FORGERY_PATTERNS } from './logic/patterns';
 import type { CardDraft, PairDraft, Scene } from './logic/patterns';
 import { createRng } from './rng';
@@ -112,7 +114,7 @@ export function generateCase(
     witnessRoom: roomOf(witness),
     crimeRoom,
     trapRoom,
-    ownRoom: '犯人の自室',
+    ownRoom: t('犯人の自室', "culprit's room"),
     weapon,
     crimeTime,
     preTime,
@@ -139,7 +141,7 @@ export function generateCase(
 
   const testimony = (s: Suspect, body: string, extra: Partial<CardDraft>): CardDraft => ({
     kind: 'testimony',
-    title: `${s.name}の証言`,
+    title: t(`${s.name}の証言`, `${s.name}'s statement`),
     body,
     timestamp: crimeTime,
     suspectIds: [s.id],
@@ -154,7 +156,10 @@ export function generateCase(
       {
         lie: testimony(
           accomplice,
-          `「${crimeTime}頃は${culprit.name}と一緒に${trapRoom}にいた。アリバイは私が保証する。」`,
+          t(
+            `「${crimeTime}頃は${culprit.name}と一緒に${trapRoom}にいた。アリバイは私が保証する。」`,
+            `"Around ${crimeTime} I was with ${culprit.name} in the ${trapRoom}. I can vouch for that."`,
+          ),
           {
             suspectIds: [accomplice.id, culprit.id],
             isLie: true,
@@ -166,15 +171,21 @@ export function generateCase(
         ),
         proof: {
           kind: 'evidence',
-          title: `${room}・入退室センサー`,
-          body: `動線記録：${preTime}〜${afterTime}の間、${accomplice.name}は${room}から一歩も出ていない。`,
+          title: t(`${room}・入退室センサー`, `${room} entry sensor`),
+          body: t(
+            `動線記録：${preTime}〜${afterTime}の間、${accomplice.name}は${room}から一歩も出ていない。`,
+            `From ${preTime} to ${afterTime}, ${accomplice.name} never left the ${room}.`,
+          ),
           timestamp: crimeTime,
           suspectIds: [accomplice.id],
           isLie: false,
           claims: [{ type: 'at', who: accomplice.id, room }],
         },
-        title: '共犯者の偽証カバー',
-        explanation: `${accomplice.name}は${culprit.name}に頼まれて偽のアリバイを証言していた。実際は${room}にいた。`,
+        title: t('共犯者の偽証カバー', 'The false cover'),
+        explanation: t(
+          `${accomplice.name}は${culprit.name}に頼まれて偽のアリバイを証言していた。実際は${room}にいた。`,
+          `${accomplice.name} lied for ${culprit.name}. In truth they were in the ${room}.`,
+        ),
       },
       { id: 'ct_ac', targetSuspectId: accomplice.id, unlocksLayer: 0, tag: 'accomplice' },
     );
@@ -186,7 +197,10 @@ export function generateCase(
       {
         lie: testimony(
           redHerring,
-          `「${crimeTime}は${spareRoom}で休憩していた。${room}には用がないので行っていない。」`,
+          t(
+            `「${crimeTime}は${spareRoom}で休憩していた。${room}には用がないので行っていない。」`,
+            `"At ${crimeTime} I was resting in the ${spareRoom}. I had no reason to go to the ${room}."`,
+          ),
           {
             isLie: true,
             claims: [
@@ -197,15 +211,21 @@ export function generateCase(
         ),
         proof: {
           kind: 'evidence',
-          title: `${room}・廊下センサー記録`,
-          body: `通行記録：${crimeTime}に${redHerring.name}が${room}へ入り、15分間滞在している。`,
+          title: t(`${room}・廊下センサー記録`, `${room} corridor sensor`),
+          body: t(
+            `通行記録：${crimeTime}に${redHerring.name}が${room}へ入り、15分間滞在している。`,
+            `At ${crimeTime}, ${redHerring.name} entered the ${room} and stayed 15 minutes.`,
+          ),
           timestamp: crimeTime,
           suspectIds: [redHerring.id],
           isLie: false,
           claims: [{ type: 'at', who: redHerring.id, room }],
         },
-        title: '隠し事の露見（無実）',
-        explanation: `${redHerring.name}は私的な理由で${room}にいたことを隠していただけだった。${crimeRoom}の犯行には関与していない（白）。`,
+        title: t('隠し事の露見（無実）', 'A secret, but innocent'),
+        explanation: t(
+          `${redHerring.name}は私的な理由で${room}にいたことを隠していただけだった。${crimeRoom}の犯行には関与していない（白）。`,
+          `${redHerring.name} was only hiding a private visit to the ${room}. Nothing to do with the ${crimeRoom} (cleared).`,
+        ),
       },
       {
         id: 'ct_rh',
@@ -218,14 +238,17 @@ export function generateCase(
   }
 
   // 無実の人の本当の証言（同伴の嘘を否定するカードがある場合、証人は重複させない）
-  const witnessAlreadyTestified = cards.some((c) => !c.isLie && c.title === `${witness.name}の証言`);
+  const witnessAlreadyTestified = cards.some((c) => !c.isLie && c.kind === 'testimony' && c.suspectIds[0] === witness.id);
   for (const s of pureInnocents) {
     if (s === witness && witnessAlreadyTestified) continue;
     const room = roomOf(s);
     pushCard(
       testimony(
         s,
-        `「${crimeTime}頃は${room}にいたよ。物音も聞いていないし、${crimeRoom}の方には行っていない。」`,
+        t(
+          `「${crimeTime}頃は${room}にいたよ。物音も聞いていないし、${crimeRoom}の方には行っていない。」`,
+          `"I was in the ${room} around ${crimeTime}. I heard nothing and never went toward the ${crimeRoom}."`,
+        ),
         {
           claims: [
             { type: 'at', who: s.id, room },
@@ -239,8 +262,11 @@ export function generateCase(
   const corrobTarget = pureInnocents[pureInnocents.length - 1];
   pushCard({
     kind: 'evidence',
-    title: '現場の状況メモ',
-    body: `現場は${crimeRoom}。凶器は「${weapon}」と断定。同じ時刻、${roomOf(corrobTarget)}の照明が点いていた記録あり。`,
+    title: t('現場の状況メモ', 'Scene report'),
+    body: t(
+      `現場は${crimeRoom}。凶器は「${weapon}」と断定。同じ時刻、${roomOf(corrobTarget)}の照明が点いていた記録あり。`,
+      `Scene: the ${crimeRoom}. Weapon: ${weapon}. Lights in the ${roomOf(corrobTarget)} were on at that hour.`,
+    ),
     timestamp: crimeTime,
     suspectIds: [corrobTarget.id],
     isLie: false,
@@ -253,8 +279,11 @@ export function generateCase(
     const room = roomOf(witness);
     pushCard({
       kind: 'evidence',
-      title: '鑑識の応援レポート',
-      body: `【応援解析】${witness.name}の靴底から${room}特有の塵だけを検出。${crimeRoom}の痕跡はゼロ。`,
+      title: t('鑑識の応援レポート', 'Forensic backup report'),
+      body: t(
+        `【応援解析】${witness.name}の靴底から${room}特有の塵だけを検出。${crimeRoom}の痕跡はゼロ。`,
+        `The shoes of ${witness.name} carry dust from the ${room} only. No trace of the ${crimeRoom}.`,
+      ),
       timestamp: crimeTime,
       suspectIds: [witness.id],
       isLie: false,
@@ -263,6 +292,8 @@ export function generateCase(
   }
 
   layoutBoardCards(cards, rng);
+
+  const confession = rng.pick(CONFESSIONS).replace('{victim}', victimName.split(/（| \(/)[0]);
 
   const baseTurns = isDaily ? 8 : 5 + caseNum;
   const maxTurns = baseTurns + (perks.includes('lockdown') ? 2 : 0);
@@ -274,6 +305,7 @@ export function generateCase(
     settingDesc: setting.desc,
     victimName,
     crimeTime,
+    confession,
     crimeRoom,
     weapon,
     suspects,

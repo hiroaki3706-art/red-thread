@@ -27,6 +27,9 @@ jobs:
       - run: npm test
       - run: npm run lint
       - run: npm run build
+        env:
+          # Settings → Secrets and variables → Actions → Variables で設定すると支援ボタンが出る
+          VITE_SUPPORT_URL: ${{ vars.SUPPORT_URL }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist

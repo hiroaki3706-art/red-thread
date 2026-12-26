@@ -24,3 +24,11 @@ export const SCORE = {
 export const TURN_OVERFLOW = 5;
 
 export const DRAG_THRESHOLD_PX = 8;
+
+export const PLAY_URL = import.meta.env.VITE_PLAY_URL || 'https://hiroaki3706-art.github.io/red-thread/';
+
+/** https 以外は使わない */
+const supportUrl = import.meta.env.VITE_SUPPORT_URL ?? '';
+export const SUPPORT_URL = supportUrl.startsWith('https://') ? supportUrl : '';
+
+export const SEED_PARAM = 'seed';
