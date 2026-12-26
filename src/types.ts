@@ -16,7 +16,8 @@ export type AchievementId =
   | 'daily_clear'
   | 'full_clear'
   | 'note_taker'
-  | 'zero_miss_run';
+  | 'zero_miss_run'
+  | 'mastermind';
 
 export interface AchievementDef {
   id: AchievementId;
@@ -145,11 +146,15 @@ export interface RunState {
   /** 解決した事件のランクを順に記録（古い保存データには無い） */
   ranks?: Rank[];
   showdown?: ShowdownState;
+  /** 自白で得た黒幕の手がかり（特徴の番号） */
+  clues?: number[];
+  /** 黒幕の告発結果。未告発なら無い */
+  mastermindCaught?: boolean;
   lastCleared: ClearedInfo | null;
   draftOptions: PerkId[];
 }
 
-export type RunPhase = 'board' | 'showdown' | 'caseClear' | 'perkDraft';
+export type RunPhase = 'board' | 'showdown' | 'caseClear' | 'perkDraft' | 'mastermind';
 
 export interface ShowdownState {
   round: number;

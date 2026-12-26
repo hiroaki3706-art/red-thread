@@ -5,6 +5,8 @@ import { buildShareText, xPostUrl } from '../share';
 import { state } from '../state';
 import type { ClearedInfo, RunState } from '../types';
 import { supportHtml } from './common';
+import { mastermindOf } from '../logic/mastermind';
+import { cluesHtml } from './mastermind';
 
 const RANK_COMMENT = {
   S: t('全ての糸を一度も誤らず結んだ。完璧だ。', 'Every thread tied without a single mistake. Flawless.'),
@@ -24,6 +26,16 @@ function verdictHtml(info: ClearedInfo): string {
   return rank + confession;
 }
 
+function mastermindResultHtml(run: RunState): string {
+  if (run.mastermindCaught === undefined) {
+    return `<p class="confession-quote silent">${t('黒幕は闇に消えた。自白を引き出すと手がかりが手に入ります。', 'The mastermind slipped away. Force confessions to gather clues.')}</p>`;
+  }
+  const boss = mastermindOf(run.seed);
+  return run.mastermindCaught
+    ? `<p class="confession-quote"><b>${t('黒幕', 'Mastermind')}: ${boss.name}</b>${t('「…よく辿り着いたね。赤い糸を握っていたのは、この私だ。」', '"…So you found me. Yes, I was the one holding the threads."')}</p>`
+    : `<p class="confession-quote silent">${t(`人違いだった。本当の黒幕は${boss.name}。今も笑っている。`, `Wrong person. The real mastermind, ${boss.name}, is still smiling.`)}</p>`;
+}
+
 export function caseClearHtml(run: RunState): string {
   const info = run.lastCleared;
   if (!info) return '';
@@ -32,6 +44,7 @@ export function caseClearHtml(run: RunState): string {
     <h2>${t(`事件 ${info.caseNum} を解決！`, `Case ${info.caseNum} solved!`)}</h2>
     <p>${t('真犯人', 'Culprit')}: <b>${info.culprit.name}（${info.culprit.role}）</b></p>
     ${verdictHtml(info)}
+    ${cluesHtml(run)}
     <div class="score-breakdown">
       <div>${t('獲得スコア', 'Score')} <b>+${info.scoreGained}</b></div>
       <div>${t('うち残りターンボーナス', 'incl. turn bonus')} <b>+${info.turnsBonus}</b></div>
@@ -79,6 +92,7 @@ export function runEndHtml(run: RunState): string {
     <h2>${won ? winTitle : t('捜査打ち切り…', 'Investigation closed…')}</h2>
     <p>${won ? winText : t('信頼を失い、事件は迷宮入りとなった。', 'You lost all trust. The case goes cold.')}</p>
     ${won && run.lastCleared ? verdictHtml(run.lastCleared) : ''}
+    ${won && !isDaily ? mastermindResultHtml(run) : ''}
     ${
       !won && culprit
         ? `<div class="truth-reveal">

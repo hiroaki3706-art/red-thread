@@ -1,7 +1,7 @@
 import { loadMeta } from './storage';
 import type { ContradictionPair, RunState } from './types';
 
-export type Screen = 'title' | 'board' | 'showdown' | 'perkDraft' | 'caseClear' | 'runEnd';
+export type Screen = 'title' | 'board' | 'showdown' | 'mastermind' | 'perkDraft' | 'caseClear' | 'runEnd';
 export type Modal = 'accuse' | 'brief' | 'log' | 'achievements' | 'help' | 'confirmNew' | 'confirmDaily' | 'archive';
 
 export const state = {
@@ -13,6 +13,7 @@ export const state = {
   filterSuspectId: null as string | null,
   lastContradiction: null as ContradictionPair | null,
   seedInput: '',
+  mastermindPick: null as string | null,
   /** 確認画面の後で始める特別事件の日付 */
   pendingDate: '',
   /** 挑戦状リンクで届いた事件番号 */

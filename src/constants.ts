@@ -18,6 +18,7 @@ export const SCORE = {
   perTurnLeft: 50,
   perfect: 250,
   showdownHit: 200,
+  mastermind: 1500,
   reputationMultiplier: 1.25,
 } as const;
 

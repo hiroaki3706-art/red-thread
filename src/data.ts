@@ -200,6 +200,12 @@ export const ACHIEVEMENTS: Record<AchievementId, AchievementDef> = {
     icon: '🏆',
     desc: t('キャンペーン全5事件を完全制覇する。', 'Clear all 5 campaign cases.'),
   },
+  mastermind: {
+    id: 'mastermind',
+    title: t('糸の先にいた者', 'The Weaver Unmasked'),
+    icon: '🕸️',
+    desc: t('5事件を裏で操っていた黒幕を暴く。', 'Unmask the mastermind behind all five cases.'),
+  },
   zero_miss_run: {
     id: 'zero_miss_run',
     title: t('神域の洞察眼', 'All-Seeing'),

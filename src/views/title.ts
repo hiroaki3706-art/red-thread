@@ -28,8 +28,8 @@ export function titleHtml(): string {
       <h1>RED THREAD</h1>
       <p class="subtitle">${t('矛盾を繋ぐ、捜査ボード推理', 'Pin the lies. Catch the killer.')}</p>
       <p class="lead">${t(
-        `毎回組み替わる${TOTAL_CASES}つの殺人事件。<br>証言や偽造証拠に潜む<strong>「矛盾」</strong>を赤い糸で結び、真犯人を暴け。`,
-        `${TOTAL_CASES} murders, reshuffled every run.<br>Tie <strong>contradictions</strong> together with red thread and force a confession.`,
+        `毎回組み替わる${TOTAL_CASES}つの殺人事件。<br><strong>「矛盾」</strong>を赤い糸で結んで犯人を暴き、裏で操る黒幕に迫れ。`,
+        `${TOTAL_CASES} murders, reshuffled every run.<br>Tie <strong>contradictions</strong> with red thread, force confessions, and unmask who is behind it all.`,
       )}</p>
       ${challenge !== null ? `<p class="challenge" role="status">${t(`✉️ 挑戦状が届いています。事件番号 <b>${challenge}</b> を入力済みです。<br>「新しい捜査を開始」で同じ事件に挑戦できます。`, `✉️ You have been challenged! Case number <b>${challenge}</b> is filled in.<br>Press "New investigation" to play the same cases.`)}</p>` : ''}
       <div class="seed-row">

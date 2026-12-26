@@ -3,7 +3,7 @@ import { SEED_PARAM } from './constants';
 import { generateCase, layoutBoardCards } from './caseGen';
 import { switchLang, t } from './i18n';
 import { PERKS } from './data';
-import { accuse, createRun, linkCards, presentEvidence } from './logic/game';
+import { accuse, accuseMastermind, createRun, linkCards, presentEvidence } from './logic/game';
 import type { ClearResult } from './logic/game';
 import { createRng, parseSeed, todayDateStr } from './rng';
 import { buildShareText } from './share';
@@ -199,12 +199,43 @@ function completeCase(run: RunState, result: ClearResult): void {
     const date = run.currentCase.dailyDate;
     if (run.mode === 'campaign') meta.wins++;
     else if (date && !meta.dailyClearedDates.includes(date)) meta.dailyClearedDates.push(date);
-    clearRun();
-    state.screen = 'runEnd';
+    if (run.phase === 'mastermind') {
+      state.mastermindPick = null;
+      state.screen = 'mastermind';
+      saveRun(run);
+    } else {
+      clearRun();
+      state.screen = 'runEnd';
+    }
   } else {
     state.screen = 'caseClear';
   }
   unlock(result.achievements);
+}
+
+export function pickMastermind(initials: string): void {
+  state.mastermindPick = initials;
+  sfx.pin();
+  render();
+}
+
+export function confirmMastermind(): void {
+  const { run, meta } = state;
+  if (!run || !state.mastermindPick) return;
+  const result = accuseMastermind(run, state.mastermindPick);
+  if (!result) return;
+  if (result.caught) {
+    sfx.solve();
+    showCutIn(t('黒幕逮捕！', 'UNMASKED!'));
+    unlock(['mastermind']);
+  } else {
+    sfx.fail();
+  }
+  meta.bestScore = Math.max(meta.bestScore, run.score);
+  saveMeta(meta);
+  clearRun();
+  state.screen = 'runEnd';
+  render();
 }
 
 export function present(cardId: string): void {

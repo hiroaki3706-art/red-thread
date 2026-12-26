@@ -242,6 +242,16 @@ input, textarea { font: inherit; }
 .present-card b { display: block; font-size: .84rem; }
 .present-card span { display: block; font-size: .76rem; line-height: 1.55; }
 
+/* 黒幕 */
+.clue-list { list-style: none; padding-left: 0 !important; }
+.lineup { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.line-card { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; }
+.line-card.picked { border: 2px solid var(--red); background: #3a1a1c; }
+.line-card small { color: var(--muted); font-size: .72rem; }
+.traits { display: flex; flex-wrap: wrap; gap: 3px; justify-content: center; }
+.trait { background: #3f342c; border-radius: 4px; padding: 0 5px; font-size: .68rem; }
+.lineup-action { position: sticky; bottom: 0; padding: 10px 0; background: var(--panel); }
+
 /* 指ではカードの上からもボードをスクロールできるようにする（糸はピンか2回タップで引く） */
 @media (pointer: coarse) {
   .ev-card { touch-action: pan-x pan-y; }

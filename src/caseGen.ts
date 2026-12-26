@@ -1,6 +1,7 @@
 import { SETTINGS, SUSPECT_POOL } from './data';
 import { t } from './i18n';
 import { DECOY_PATTERNS } from './logic/decoys';
+import { INNOCENT_VOICES } from './logic/voices';
 import { CONFESSIONS } from './logic/motives';
 import { ALIBI_PATTERNS, EXCUSE_PATTERNS, FORGERY_PATTERNS } from './logic/patterns';
 import type { CardDraft, PairDraft, Scene } from './logic/patterns';
@@ -241,6 +242,7 @@ export function generateCase(
   }
 
   // 無実の人の本当の証言（同伴の嘘を否定するカードがある場合、証人は重複させない）
+  const voices = rng.shuffle(INNOCENT_VOICES);
   const witnessAlreadyTestified = cards.some((c) => !c.isLie && c.kind === 'testimony' && c.suspectIds[0] === witness.id);
   for (const s of pureInnocents) {
     if (s === witness && witnessAlreadyTestified) continue;
@@ -248,10 +250,7 @@ export function generateCase(
     pushCard(
       testimony(
         s,
-        t(
-          `「${crimeTime}頃は${room}にいたよ。物音も聞いていないし、${crimeRoom}の方には行っていない。」`,
-          `"I was in the ${room} around ${crimeTime}. I heard nothing and never went toward the ${crimeRoom}."`,
-        ),
+        voices.pop()!(crimeTime, room, crimeRoom),
         {
           claims: [
             { type: 'at', who: s.id, room },

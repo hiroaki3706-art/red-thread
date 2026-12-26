@@ -5,6 +5,7 @@ import { state } from '../state';
 import type { Modal } from '../state';
 import type { CaseData } from '../types';
 import { portrait, suspectBadge } from './common';
+import { cluesHtml } from './mastermind';
 
 function frame(body: string, wide = false): string {
   return `<div class="modal-backdrop" data-act="closemodal">
@@ -54,6 +55,7 @@ function logModal(c: CaseData): string {
         ? `<p class="modal-sub">${t('まだ矛盾を暴いていません。ボードで食い違う2枚を赤い糸で結んでみましょう。', 'Nothing yet. Tie two conflicting cards together on the board.')}</p>`
         : `<div class="truth-reveal"><ul>${solved.map((p) => `<li><b>${p.title}</b>: ${p.explanation}</li>`).join('')}</ul></div>`
     }
+    ${state.run ? cluesHtml(state.run) : ''}
     <button class="btn-primary" data-act="closemodal">${t('ボードへ戻る', 'Back to board')}</button>`);
 }
 
@@ -96,6 +98,7 @@ function helpModal(): string {
     <ol class="help-list">
       <li><b>${t('食い違う2枚を結ぶ', 'Tie two conflicting cards')}</b><br>${t('赤いピンからドラッグ、または2枚を順にクリックします。', 'Drag from a red pin, or click two cards in turn.')}</li>
       <li><b>${t('怪しいだけのカードに注意', 'Beware of suspicious noise')}</b><br>${t('疑わしく見えても、両立するなら矛盾ではありません。', 'A card can look damning and still contradict nothing.')}</li>
+      <li><b>${t('黒幕を追う', 'Hunt the mastermind')}</b><br>${t('自白を引き出すたびに手がかりが増え、5事件の後に黒幕を推理できます。', 'Each confession yields a clue. After five cases, name the mastermind.')}</li>
       <li><b>${t('嘘を崩すと新しい証拠が出る', 'Breaking a lie reveals new evidence')}</b><br>${t('関係ない2枚を結ぶと、残りターンが1減ります。', 'Tying unrelated cards costs 1 turn.')}</li>
       <li><b>${t('犯人を告発する', 'Accuse the culprit')}</b><br>${t('決め手の矛盾まで暴いて告発し、最終対決に勝つと自白を引き出せます。間違えると信頼度が減ります。', 'Expose the fatal lie first, then win the showdown to force a confession. A wrong accusation costs trust.')}</li>
     </ol>

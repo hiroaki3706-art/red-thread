@@ -3,6 +3,7 @@ import { CREDIBILITY, SCORE, TOTAL_CASES, TURN_OVERFLOW } from '../constants';
 import { createRng, dailySeedFromDate } from '../rng';
 import type { AchievementId, CaseData, ContradictionPair, RunState, Suspect } from '../types';
 import { cardsConflict } from './claims';
+import { clueTrait, mastermindOf } from './mastermind';
 import { caseRank, demote } from './rank';
 import { SHOWDOWN_MAX_MISSES, breaksRetort, showdownChoices, showdownRounds } from './showdown';
 
@@ -154,6 +155,10 @@ function finishCase(run: RunState, outcome: { confessed: boolean; bonus: number 
 
   run.score += gained;
   run.solvedCases++;
+  if (run.mode === 'campaign' && outcome.confessed) {
+    const clues = (run.clues ??= []);
+    clues.push(clueTrait(run.seed, clues.length));
+  }
   if (perfect) run.perfectCases++;
   // 決め手があるのに自白を取れなかった場合は一段下げる
   const rank = solvedFatal && !outcome.confessed ? demote(caseRank(c)) : caseRank(c);
@@ -176,10 +181,20 @@ function finishCase(run: RunState, outcome: { confessed: boolean; bonus: number 
     return { kind: 'runWon', achievements };
   }
   if (c.caseNum >= TOTAL_CASES) {
+    // 手がかりがあれば、最後に黒幕を推理する
+    if (run.clues?.length) run.phase = 'mastermind';
     achievements.push('full_clear');
     if (run.totalWrongLinks === 0) achievements.push('zero_miss_run');
     return { kind: 'runWon', achievements };
   }
   run.phase = 'caseClear';
   return { kind: 'caseClear', achievements };
+}
+
+export function accuseMastermind(run: RunState, initials: string): { caught: boolean } | null {
+  if (run.phase !== 'mastermind' || run.mastermindCaught !== undefined) return null;
+  const caught = mastermindOf(run.seed).initials === initials;
+  run.mastermindCaught = caught;
+  if (caught) run.score += SCORE.mastermind;
+  return { caught };
 }

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { accuse, createRun, linkCards, presentEvidence } from '../src/logic/game';
+import { generateCase } from '../src/caseGen';
+import { SUSPECT_POOL } from '../src/data';
+import { clueTrait, mastermindOf, traitsOf } from '../src/logic/mastermind';
+import { accuse, accuseMastermind, createRun, linkCards, presentEvidence } from '../src/logic/game';
 import { breaksRetort, showdownChoices, showdownRounds } from '../src/logic/showdown';
 import type { RunState } from '../src/types';
 
@@ -45,6 +48,31 @@ describe('赤い糸', () => {
     const before = run.currentCase.turnsLeft;
     expect(linkCards(run, truths[0].id, truths[1].id).kind).toBe('wrong');
     expect(run.currentCase.turnsLeft).toBe(before - 1);
+  });
+});
+
+describe('黒幕', () => {
+  it('5つの手がかりで黒幕が一人に絞れ、どの事件の犯人でもない', () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const boss = mastermindOf(seed);
+      const truth = traitsOf(boss.initials);
+      const clues = [0, 1, 2, 3, 4].map((i) => clueTrait(seed, i));
+      expect(new Set(clues).size).toBe(5);
+      const matches = SUSPECT_POOL.filter((s) => clues.every((i) => traitsOf(s.initials)[i] === truth[i]));
+      expect(matches.map((s) => s.initials)).toEqual([boss.initials]);
+      for (let n = 1; n <= 5; n++) {
+        expect(generateCase(n, seed, []).suspects.find((s) => s.isCulprit)!.initials).not.toBe(boss.initials);
+      }
+    }
+  });
+
+  it('告発は一度だけ加点される', () => {
+    const run = createRun(123);
+    run.phase = 'mastermind';
+    expect(accuseMastermind(run, mastermindOf(123).initials)).toEqual({ caught: true });
+    const score = run.score;
+    expect(accuseMastermind(run, mastermindOf(123).initials)).toBeNull();
+    expect(run.score).toBe(score);
   });
 });
 
