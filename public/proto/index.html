@@ -1,157 +1,326 @@
 <!doctype html>
 <html lang="ja">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<link rel="icon" href="data:,">
-<title>赤い糸：立件（試作版）</title>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex"><link rel="icon" href="data:,">
+<title>糸斬り（試作版）</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:#14100e;color:#f3ece4;font-family:'Hiragino Kaku Gothic ProN','Noto Sans JP',system-ui,sans-serif;display:flex;justify-content:center;min-height:100dvh}
-main{width:min(440px,100%);padding:12px;display:flex;flex-direction:column;gap:10px}
-.row{display:flex;justify-content:space-between;align-items:center;font-size:.85rem;gap:8px}
-.bar{height:14px;background:#2a211b;border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:#e63946;transition:width .5s}
-.big{font-size:1.35rem;font-weight:900}
-.formula{min-height:58px;text-align:center}.formula b{font-size:1.6rem;color:#e9c46a}.formula small{display:block;color:#52d1c2;font-weight:800;min-height:1.2em}
-.board{position:relative;display:grid;grid-template-columns:repeat(5,1fr);gap:7px;touch-action:none;user-select:none}
-.card{aspect-ratio:1/1.12;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#1c1410;border:3px solid transparent;cursor:pointer}
-.card b{font-size:1.55rem;line-height:1}.card span{font-size:1.15rem}.card small{font-size:.62rem;font-weight:800}
-.p0{background:#f4978e}.p1{background:#90dbf4}.p2{background:#f9d976}.p3{background:#b9e4a6}
-.card.on{border-color:#fff;transform:scale(1.08)}.card.can{box-shadow:0 0 0 2px #fff8}
-.card.fresh{animation:drop .35s ease-out}@keyframes drop{from{opacity:0;transform:translateY(-30px)}}
-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-polyline{fill:none;stroke:#e63946;stroke-width:5;opacity:.65;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 2px 3px #000)}
-button.btn{font:inherit;color:#f3ece4;background:#2a211b;border:1px solid #6b5540;border-radius:8px;padding:8px 14px;cursor:pointer}
-button.btn:disabled{opacity:.4}button.on{background:#e63946}
-.tools{display:flex;flex-wrap:wrap;gap:6px;font-size:.76rem;min-height:26px}.tools span{border:1px dashed #6b5540;border-radius:6px;padding:2px 8px}
-.help{font-size:.76rem;color:#b5a89c;line-height:1.7}
-.over{position:fixed;inset:0;background:#000d;display:none;align-items:center;justify-content:center;padding:16px;z-index:5}
-.over.show{display:flex}.panel{background:#1f1814;border:2px solid #e63946;border-radius:14px;padding:20px;width:min(400px,100%);text-align:center;display:grid;gap:10px}
-.pick{text-align:left;width:100%}
-.pop{position:fixed;left:0;right:0;top:38%;text-align:center;font-size:3.6rem;font-weight:900;color:#fff;text-shadow:0 0 14px #e63946,0 4px 0 #000;pointer-events:none;animation:pop .9s ease-out forwards;z-index:4}
-@keyframes pop{0%{opacity:0;transform:scale(2)}20%,70%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateY(-40px)}}
+html,body{height:100%;overflow:hidden;background:#07060d;color:#fff;font-family:'Hiragino Kaku Gothic ProN','Noto Sans JP',system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.over{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#07060dcc;padding:20px;text-align:center}
+.over.show{display:flex}
+h1{font-size:4rem;color:#ff2e55;text-shadow:0 0 30px #ff2e55;letter-spacing:.1em}
+button,a.btn{font:inherit;color:#fff;background:#1b1830;border:2px solid #6c5ce7;border-radius:12px;padding:12px 18px;width:min(340px,100%);cursor:pointer;text-decoration:none}
+button.main{background:#ff2e55;border-color:#ff8fa3;font-size:1.3rem;font-weight:900}
+small{color:#a9a3c7}.big{font-size:2.6rem;font-weight:900;color:#ffe066}
 </style>
 </head>
 <body>
-<main>
-  <div class="row"><span id="caseNo"></span><span id="best"></span></div>
-  <div class="row"><span>確信度 <span class="big" id="now"></span> / <span id="target"></span></span><span id="hands"></span></div>
-  <div class="bar"><i id="fill"></i></div>
-  <div class="formula" id="formula"></div>
-  <div class="board" id="board"></div>
-  <div class="row"><button class="btn" id="swap"></button><button class="btn" id="restart">最初から</button></div>
-  <div class="tools" id="tools"></div>
-  <p class="help">指でなぞって <b>3枚以上</b> つなぐ。<b>色（人物）か絵（現場）が同じ</b>カードへ、斜めも可。<br>
-  得点＝数字の合計 ×（枚数−1）。<b>数字が小→大</b>（時系列）、<b>全部同じ色</b>、<b>全部同じ絵</b> はそれぞれ ×2。重ねると掛け算。</p>
-</main>
-<div class="over" id="over"><div class="panel" id="panel"></div></div>
+<canvas id="c"></canvas>
+<div class="over show" id="title"><h1>糸斬り</h1><p>指をすべらせて <b>敵を囲む</b> と、まとめて斬れる。<br>一度に多く囲むほど高得点。</p><button class="main" data-start>はじめる</button><small>どこを触って動かしてもOK ／ PCはドラッグか矢印キー</small></div>
+<div class="over" id="level"><h2>強化を1つ選ぶ</h2><div id="choices" style="display:contents"></div></div>
+<div class="over" id="end"><h2>糸が切れた…</h2><div class="big" id="final"></div><p id="stats"></p><button class="main" data-start>もう一度</button><a class="btn" id="share" target="_blank" rel="noopener noreferrer">𝕏 で記録を投稿</a></div>
 <script type="module">
-import * as L from './logic.js';
+const cv = document.getElementById('c'), g = cv.getContext('2d');
 const $ = (id) => document.getElementById(id);
-const NAMES = ['執事', '医師', '秘書', '記者'];
-const BEST = 'redthread-proto-best';
+let W = 0, H = 0;
+function resize() {
+  const d = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0);
+}
+addEventListener('resize', resize); resize();
+
+/* ---- 音 ---- */
+let ac;
+function tone(f, dur = .1, type = 'sine', vol = .08, to = f, delay = 0) {
+  if (!ac) return;
+  const t = ac.currentTime + delay, o = ac.createOscillator(), a = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  a.gain.setValueAtTime(vol, t); a.gain.exponentialRampToValueAtTime(.001, t + dur);
+  o.connect(a).connect(ac.destination); o.start(t); o.stop(t + dur);
+}
+const slash = (n) => { for (let i = 0; i < Math.min(n, 10); i++) tone(330 * 2 ** (i / 6), .14, 'triangle', .1, 660 * 2 ** (i / 6), i * .035); tone(120, .3, 'sawtooth', .08, 40); };
+
+/* ---- 強化 ---- */
+const UPGRADES = [
+  ['🧵 長い糸', '糸が25%伸びる。大きく囲める', (s) => (s.len *= 1.25)],
+  ['👟 俊足', '移動が15%速くなる', (s) => (s.speed *= 1.15)],
+  ['💥 連鎖爆発', '斬った敵が爆発し、周りも巻き込む', (s) => (s.blast += 34)],
+  ['❄️ 凍てつく輪', '輪を閉じると周りの敵が止まる', (s) => (s.freeze += .8)],
+  ['❤️ 縫い直し', '体力を1回復し、上限+1', (s) => { s.maxHp++; s.hp++; }],
+  ['✂️ 刃の糸', '糸に触れた敵が少しずつ削れる', (s) => (s.edge += 1)],
+  ['🧲 引き寄せ', '囲む直前、糸の先が敵を吸い寄せる', (s) => (s.pull += 26)],
+];
+
+let s, mode = 'title', drag = null, keys = {}, shake = 0, flash = 0, slow = 0, last = 0;
+const BEST = 'redthread-loop-best';
 const readBest = () => { try { return Number(localStorage.getItem(BEST)) || 0; } catch { return 0; } };
-const saveBest = (n) => { try { localStorage.setItem(BEST, String(n)); } catch { /* 保存できなくても遊べる */ } };
-let s, path = [], dragging = false, swapping = false;
 
 function start() {
-  s = { caseNo: 0, tools: [], total: 0 };
-  $('over').classList.remove('show');
-  nextCase();
+  ac ??= new (window.AudioContext || window.webkitAudioContext)(); ac.resume();
+  s = { x: W / 2, y: H * .6, tx: W / 2, ty: H * .6, trail: [], len: Math.max(820, Math.min(W, H) * 2), speed: 520, hp: 3, maxHp: 3, inv: 0, time: 0, score: 0, kills: 0, best: 0,
+    foes: [], parts: [], texts: [], loops: [], spawn: 3, xp: 0, need: 6, blast: 0, freeze: 0, edge: 0, pull: 0, boss: 45 };
+  for (let i = 0; i < 6; i++) spawn('chaser', W * (.2 + .12 * i), H * .22 + (i % 2) * 40);
+  mode = 'play'; drag = null; document.querySelectorAll('.over').forEach((e) => e.classList.remove('show'));
 }
-function nextCase() {
-  Object.assign(s, { board: L.newBoard(), now: 0, hands: L.HANDS + (s.tools.includes('partner') ? 1 : 0), swaps: L.SWAPS });
-  path = []; swapping = false; render();
-}
-function render() {
-  $('caseNo').textContent = `事件 ${s.caseNo + 1} / ${L.TARGETS.length}`;
-  $('best').textContent = `最高 ${readBest()}`;
-  $('now').textContent = s.now;
-  $('target').textContent = L.TARGETS[s.caseNo];
-  $('hands').textContent = `残りの糸 ${'🧵'.repeat(s.hands)}`;
-  $('fill').style.width = `${Math.min(100, (s.now / L.TARGETS[s.caseNo]) * 100)}%`;
-  $('swap').textContent = swapping ? '交換するカードをタップ（やめる）' : `🔄 1枚交換（あと${s.swaps}）`;
-  $('swap').disabled = !s.swaps;
-  $('swap').classList.toggle('on', swapping);
-  $('tools').innerHTML = s.tools.map((t) => `<span title="${L.TOOLS[t].desc}">${L.TOOLS[t].icon} ${L.TOOLS[t].name}</span>`).join('');
-  $('board').innerHTML = s.board.map((c, i) => `<div class="card p${c.who} ${c.fresh ? 'fresh' : ''}" data-i="${i}"><small>${NAMES[c.who]}</small><b>${c.time}</b><span>${L.PLACES[c.where]}</span></div>`).join('') + '<svg></svg>';
-  s.board.forEach((c) => delete c.fresh);
-  preview();
-}
-function preview() {
-  const cells = [...document.querySelectorAll('.card')];
-  cells.forEach((el, i) => {
-    el.classList.toggle('on', path.includes(i));
-    el.classList.toggle('can', dragging && L.canExtend(s.board, path, i, s.tools));
-  });
-  const box = $('board').getBoundingClientRect();
-  const points = path.map((i) => { const r = cells[i].getBoundingClientRect(); return `${r.x - box.x + r.width / 2},${r.y - box.y + r.height / 2}`; });
-  $('board').querySelector('svg').innerHTML = path.length > 1 ? `<polyline points="${points.join(' ')}"/>` : '';
-  const r = L.score(s.board, path, s.tools);
-  $('formula').innerHTML = path.length
-    ? `<b>${r.points} × ${r.mult} = ${r.total}</b><small>${path.length < L.MIN_LEN ? `あと${L.MIN_LEN - path.length}枚` : r.combos.join('　')}</small>`
-    : '<small>カードをなぞって糸を引こう</small>';
-}
-function pop(text) {
-  const el = Object.assign(document.createElement('div'), { className: 'pop', textContent: text });
-  document.body.appendChild(el);
-  setTimeout(() => el.remove(), 900);
-}
-function commit() {
-  if (path.length < L.MIN_LEN) { path = []; preview(); return; }
-  const r = L.score(s.board, path, s.tools);
-  s.now += r.total; s.total += r.total; s.hands--;
-  s.board = L.collapse(s.board, path);
-  path = [];
-  pop(r.combos.length >= 2 ? `大逆転 +${r.total}` : r.combos.length ? `決定的 +${r.total}` : `+${r.total}`);
-  saveBest(Math.max(readBest(), s.total));
-  render();
-  if (s.now >= L.TARGETS[s.caseNo]) win();
-  else if (!s.hands) end(false);
-}
-function panel(html) { $('panel').innerHTML = html; $('over').classList.add('show'); }
-function win() {
-  if (s.caseNo === L.TARGETS.length - 1) return end(true);
-  const pool = Object.keys(L.TOOLS).filter((t) => !s.tools.includes(t)).sort(() => Math.random() - 0.5).slice(0, 3);
-  panel(`<h2>立件成功！</h2><p>道具を1つ選んで次の事件へ</p>${pool.map((t) => `<button class="btn pick" data-tool="${t}"><b>${L.TOOLS[t].icon} ${L.TOOLS[t].name}</b><br><small>${L.TOOLS[t].desc}</small></button>`).join('')}`);
-}
-function end(won) {
-  panel(`<h2>${won ? '全事件を立件！' : '証拠不十分…'}</h2><p>事件 ${s.caseNo + 1} / 合計 <b class="big">${s.total}</b></p><button class="btn on" data-again>もう一度</button>`);
-}
-$('panel').addEventListener('click', (e) => {
-  const tool = e.target.closest('[data-tool]')?.dataset.tool;
-  if (tool) { s.tools.push(tool); s.caseNo++; $('over').classList.remove('show'); nextCase(); }
-  if (e.target.closest('[data-again]')) start();
-});
-const cellAt = (e) => {
-  const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('.card');
-  if (!el) return null;
-  // 斜めになぞる時に隣のカードを拾わないよう、中央寄りだけ反応させる
-  const r = el.getBoundingClientRect();
-  return Math.hypot(e.clientX - r.x - r.width / 2, e.clientY - r.y - r.height / 2) < r.width * 0.45 ? Number(el.dataset.i) : null;
+
+const KIND = {
+  chaser: { r: 11, v: 50, hp: 1, c: '#8c7bff' },
+  dasher: { r: 10, v: 46, hp: 1, c: '#2ee6d6' },
+  cutter: { r: 12, v: 70, hp: 1, c: '#ffa62b' },
+  brute: { r: 20, v: 40, hp: 2, c: '#c65bff' },
+  boss: { r: 46, v: 34, hp: 4, c: '#ff2e88' },
 };
-$('board').addEventListener('pointerdown', (e) => {
-  const el = e.target.closest('.card');
-  if (!el) return;
-  e.preventDefault();
-  const i = Number(el.dataset.i);
-  if (swapping) { s.board[i] = { ...L.randomCard(), fresh: true }; s.swaps--; swapping = false; render(); return; }
-  dragging = true; path = [i]; preview();
+function spawn(kind, x, y) {
+  if (x === undefined) {
+    const side = Math.floor(Math.random() * 4);
+    x = side === 0 ? -30 : side === 1 ? W + 30 : Math.random() * W;
+    y = side === 2 ? -30 : side === 3 ? H + 30 : Math.random() * H;
+  }
+  s.foes.push({ kind, x, y, ...KIND[kind], max: KIND[kind].hp, t: Math.random() * 3, frozen: 0, vx: 0, vy: 0, hurt: 0 });
+}
+function burst(x, y, color, n = 14) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.28, v = 60 + Math.random() * 280;
+    s.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: .3 + Math.random() * .4, c: color });
+  }
+}
+const say = (x, y, t, size = 20, c = '#fff') => s.texts.push({ x, y, t, size, c, life: 1 });
+
+function damageFoe(f, dmg) {
+  f.hp -= dmg; f.hurt = .25;
+  if (f.hp > 0) return false;
+  s.foes.splice(s.foes.indexOf(f), 1);
+  s.kills++; s.xp++;
+  burst(f.x, f.y, f.c, f.kind === 'boss' ? 90 : 16);
+  return true;
+}
+
+/* ---- 輪を閉じる ---- */
+function cross(a, b, c, d) {
+  const den = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
+  if (!den) return null;
+  const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / den;
+  const u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / den;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) } : null;
+}
+const inside = (p, poly) => poly.reduce((hit, a, i) => {
+  const b = poly[(i + 1) % poly.length];
+  return (a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x ? !hit : hit;
+}, false);
+const area = (p) => Math.abs(p.reduce((n, a, i) => { const b = p[(i + 1) % p.length]; return n + a.x * b.y - b.x * a.y; }, 0)) / 2;
+
+function closeLoop(poly) {
+  const caught = s.foes.filter((f) => inside(f, poly));
+  s.loops.push({ poly, life: .45, hit: caught.length });
+  if (!caught.length) { tone(500, .08, 'sine', .04, 800); return; }
+  const cx = poly.reduce((n, p) => n + p.x, 0) / poly.length, cy = poly.reduce((n, p) => n + p.y, 0) / poly.length;
+  const dead = caught.filter((f) => damageFoe(f, 1));
+  let chain = 0;
+  if (s.blast) {
+    for (const d of dead) for (const f of [...s.foes]) {
+      if (s.foes.includes(f) && Math.hypot(f.x - d.x, f.y - d.y) < s.blast + f.r && damageFoe(f, 1)) chain++;
+    }
+  }
+  if (s.freeze) for (const f of s.foes) if (Math.hypot(f.x - cx, f.y - cy) < 220) f.frozen = s.freeze;
+  const n = dead.length + chain;
+  if (n) {
+    const gain = n * n * 10;
+    s.score += gain; s.best = Math.max(s.best, n);
+    say(cx, cy, n > 1 ? `${n}連斬！ +${gain}` : `+${gain}`, Math.min(20 + n * 4, 52), n >= 8 ? '#ffe066' : '#fff');
+  }
+  slash(n || 1);
+  shake = Math.min(4 + n * 2.5, 26); flash = Math.min(.08 + n * .035, .45); slow = n >= 5 ? .35 : n >= 3 ? .15 : 0;
+  navigator.vibrate?.(Math.min(10 + n * 6, 80));
+}
+
+const SNAP = 24;
+function extendTrail() {
+  const p = { x: s.x, y: s.y }, t = s.trail, prev = t[t.length - 1];
+  if (!prev) return t.push(p);
+  if (Math.hypot(p.x - prev.x, p.y - prev.y) < 6) return;
+  for (let i = t.length - 4; i >= 0; i--) {
+    const hit = cross(prev, p, t[i], t[i + 1]);
+    if (!hit) continue;
+    const poly = [hit, ...t.slice(i + 1)];
+    if (area(poly) > 900) { closeLoop(poly); s.trail = [hit, p]; return; }
+    break;
+  }
+  t.push(p);
+  // 指では正確に交差させにくいので、古い糸に近づけば輪が閉じる
+  let back = 0;
+  for (let i = t.length - 2; i >= 0; i--) {
+    back += Math.hypot(t[i + 1].x - t[i].x, t[i + 1].y - t[i].y);
+    if (back > 90 && Math.hypot(p.x - t[i].x, p.y - t[i].y) < SNAP) {
+      const poly = t.slice(i);
+      if (area(poly) > 2500) { closeLoop(poly); s.trail = [p]; return; }
+    }
+  }
+  let length = 0;
+  for (let i = t.length - 1; i > 0; i--) {
+    length += Math.hypot(t[i].x - t[i - 1].x, t[i].y - t[i - 1].y);
+    if (length > s.len) { t.splice(0, i); break; }
+  }
+}
+
+function hurtPlayer() {
+  if (s.inv > 0) return;
+  s.hp--; s.inv = 1.4; shake = 22; flash = .3; s.trail = [];
+  burst(s.x, s.y, '#ff2e55', 30); tone(160, .4, 'sawtooth', .14, 40);
+  if (s.hp <= 0) gameOver();
+}
+function gameOver() {
+  mode = 'end';
+  const best = Math.max(readBest(), s.score);
+  try { localStorage.setItem(BEST, String(best)); } catch { /* 保存できなくても遊べる */ }
+  $('final').textContent = s.score;
+  $('stats').textContent = `${Math.floor(s.time)}秒 ／ ${s.kills}体 ／ 最大${s.best}連斬 ／ 最高記録 ${best}`;
+  $('share').href = `https://x.com/intent/post?text=${encodeURIComponent(`糸斬りで ${s.score}点（最大${s.best}連斬）\n${location.href}`)}`;
+  $('end').classList.add('show');
+}
+function levelUp() {
+  mode = 'level'; drag = null; s.xp = 0; s.need = Math.ceil(s.need * 1.45);
+  tone(523, .12, 'triangle', .1); tone(784, .25, 'triangle', .1, 784, .1);
+  const picks = [...UPGRADES].sort(() => Math.random() - .5).slice(0, 3);
+  $('choices').replaceChildren(...picks.map(([name, desc, apply]) => {
+    const b = document.createElement('button');
+    b.innerHTML = `<b>${name}</b><br><small>${desc}</small>`;
+    // 指を離した勢いで選ばないように、少し待ってから押せる
+    b.disabled = true; setTimeout(() => (b.disabled = false), 450);
+    b.onclick = () => { apply(s); mode = 'play'; s.inv = Math.max(s.inv, 1); $('level').classList.remove('show'); };
+    return b;
+  }));
+  $('level').classList.add('show');
+}
+
+function update(dt) {
+  s.time += dt; s.inv -= dt;
+  const kx = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0), ky = (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0);
+  if (kx || ky) { s.tx = s.x + kx * 60; s.ty = s.y + ky * 60; }
+  const dx = s.tx - s.x, dy = s.ty - s.y, d = Math.hypot(dx, dy), step = Math.min(d, s.speed * dt);
+  // 速く動いても糸が角張らないように細かく進める
+  const sub = Math.ceil(step / 6);
+  for (let i = 0; i < sub; i++) { s.x += (dx / d) * (step / sub); s.y += (dy / d) * (step / sub); extendTrail(); }
+
+  s.spawn -= dt;
+  if (s.spawn <= 0 && s.foes.length < 70) {
+    s.spawn = Math.max(.6, 2.2 - s.time / 90);
+    const group = 2 + Math.floor(s.time / 22);
+    for (let i = 0; i < Math.min(group, 7); i++) {
+      const r = Math.random();
+      spawn(s.time > 70 && r < .08 ? 'brute' : s.time > 40 && r < .18 ? 'cutter' : s.time > 20 && r < .32 ? 'dasher' : 'chaser');
+    }
+  }
+  if (s.time > s.boss) { s.boss += 60; spawn('boss'); say(W / 2, H * .25, '大物が来た！ 何度も囲め', 24, '#ff8fc0'); tone(70, .8, 'sawtooth', .12, 50); }
+
+  for (const f of [...s.foes]) {
+    f.hurt -= dt;
+    if (f.frozen > 0) f.frozen -= dt;
+    else {
+      const ax = s.x - f.x, ay = s.y - f.y, ad = Math.hypot(ax, ay) || 1;
+      let v = f.v * (1 + Math.min(s.time / 260, .6));
+      if (f.kind === 'dasher') {
+        f.t += dt;
+        const phase = f.t % 3;
+        if (phase < 1.6) { f.vx = ax / ad; f.vy = ay / ad; }
+        else if (phase < 2.2) v = 0;
+        else v *= 6;
+        f.x += f.vx * v * dt; f.y += f.vy * v * dt; f.aim = phase >= 1.6 && phase < 2.2;
+      } else { f.x += (ax / ad) * v * dt; f.y += (ay / ad) * v * dt; }
+      if (s.pull && ad < 190) { f.x += (ax / ad) * s.pull * dt; f.y += (ay / ad) * s.pull * dt; }
+    }
+    // 重なって1点に固まらないように押し合う
+    for (const o of s.foes) {
+      if (o === f) continue;
+      const ox = f.x - o.x, oy = f.y - o.y, od = Math.hypot(ox, oy), min = (f.r + o.r) * .8;
+      if (od < min && od > 0) { f.x += (ox / od) * (min - od) * .2; f.y += (oy / od) * (min - od) * .2; }
+    }
+    if (Math.hypot(f.x - s.x, f.y - s.y) < f.r + 6 && f.frozen <= 0) hurtPlayer();
+    if (mode !== 'play') return;
+    const onThread = (f.kind === 'cutter' || s.edge) && s.trail.findIndex((p) => Math.hypot(p.x - f.x, p.y - f.y) < f.r);
+    if (s.edge && onThread >= 0 && damageFoe(f, dt * s.edge * .7)) s.score += 10;
+    else if (f.kind === 'cutter' && onThread >= 0 && onThread < s.trail.length - 3) { s.trail.splice(0, onThread + 1); tone(900, .08, 'square', .06, 200); }
+  }
+  if (s.xp >= s.need) levelUp();
+}
+
+function animate(dt) {
+  shake *= .86; flash = Math.max(0, flash - dt * 1.6);
+  for (const p of s.parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .93; p.vy *= .93; p.life -= dt; }
+  s.parts = s.parts.filter((p) => p.life > 0);
+  for (const t of s.texts) { t.y -= 30 * dt; t.life -= dt * .9; }
+  s.texts = s.texts.filter((t) => t.life > 0);
+  for (const l of s.loops) l.life -= dt;
+  s.loops = s.loops.filter((l) => l.life > 0);
+}
+
+const path = (pts) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); };
+const dot = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 6.29); g.fill(); };
+
+function draw() {
+  g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+  g.fillStyle = '#07060d'; g.fillRect(0, 0, W, H);
+  g.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
+  g.strokeStyle = '#17132b'; g.lineWidth = 1; g.beginPath();
+  for (let x = 0; x < W; x += 44) { g.moveTo(x, 0); g.lineTo(x, H); }
+  for (let y = 0; y < H; y += 44) { g.moveTo(0, y); g.lineTo(W, y); }
+  g.stroke();
+  if (!s) return;
+  for (const l of s.loops) { path(l.poly); g.fillStyle = l.hit ? `rgba(255,70,110,${l.life * 1.5})` : `rgba(120,110,200,${l.life * .5})`; g.fill(); }
+  g.lineCap = g.lineJoin = 'round';
+  if (s.trail.length > 1) {
+    path([...s.trail, { x: s.x, y: s.y }]);
+    g.shadowColor = '#ff2e55'; g.shadowBlur = 16; g.strokeStyle = '#ff2e55'; g.lineWidth = 4; g.stroke();
+    g.shadowBlur = 0; g.strokeStyle = '#ffd0d8'; g.lineWidth = 1.2; g.stroke();
+  }
+  for (const f of s.foes) {
+    if (f.aim) { path([f, { x: f.x + f.vx * 180, y: f.y + f.vy * 180 }]); g.strokeStyle = '#2ee6d655'; g.lineWidth = f.r; g.stroke(); }
+    g.shadowColor = f.c; g.shadowBlur = 14; g.fillStyle = f.hurt > 0 ? '#fff' : f.frozen > 0 ? '#bfeaff' : f.c;
+    g.save(); g.translate(f.x, f.y); g.rotate(s.time * (f.kind === 'cutter' ? 9 : 1.4));
+    const sides = { chaser: 4, dasher: 3, cutter: 8, brute: 6, boss: 10 }[f.kind];
+    g.beginPath();
+    for (let i = 0; i < sides; i++) { const a = (i / sides) * 6.283, r = f.kind === 'cutter' && i % 2 ? f.r * .5 : f.r; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+    g.fill(); g.restore(); g.shadowBlur = 0;
+    if (f.max > 1) { g.fillStyle = '#fff'; for (let i = 0; i < f.hp; i++) dot(f.x - (f.max - 1) * 5 + i * 10, f.y, 3); }
+  }
+  for (const p of s.parts) { g.globalAlpha = Math.min(1, p.life * 2.5); g.fillStyle = p.c; g.fillRect(p.x - 2, p.y - 2, 4, 4); }
+  g.globalAlpha = 1;
+  if (s.inv <= 0 || Math.floor(s.inv * 12) % 2) { g.shadowColor = '#fff'; g.shadowBlur = 20; g.fillStyle = '#fff'; dot(s.x, s.y, 8); g.shadowBlur = 0; }
+  g.textAlign = 'center';
+  for (const t of s.texts) { g.globalAlpha = Math.min(1, t.life * 2); g.font = `900 ${t.size}px sans-serif`; g.fillStyle = t.c; g.fillText(t.t, Math.max(110, Math.min(W - 110, t.x)), t.y); }
+  g.globalAlpha = 1;
+  g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+  if (flash) { g.fillStyle = `rgba(255,255,255,${flash})`; g.fillRect(0, 0, W, H); }
+  g.fillStyle = '#ffffff22'; g.fillRect(0, 0, W, 6);
+  g.fillStyle = '#ffe066'; g.fillRect(0, 0, W * (s.xp / s.need), 6);
+  g.fillStyle = '#fff'; g.font = '900 30px sans-serif'; g.textAlign = 'left'; g.fillText(s.score, 14, 42);
+  g.textAlign = 'right'; g.font = '18px sans-serif'; g.fillStyle = '#ff2e55'; g.fillText('♥'.repeat(Math.max(0, s.hp)) + '♡'.repeat(s.maxHp - Math.max(0, s.hp)), W - 14, 36);
+  if (s.time < 6 && !s.kills) { g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = '900 22px sans-serif'; g.fillText('ぐるっと囲んで、糸を交差させろ！', W / 2, H - 70); }
+}
+
+function frame(now) {
+  let dt = Math.min((now - last) / 1000 || 0, .04); last = now;
+  if (mode === 'play') { if (slow > 0) { slow -= dt; dt *= .25; } update(dt); }
+  if (s) animate(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// 指の移動量で動かすので、指が敵や自分を隠さない
+cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; if (s) { s.tx = s.x; s.ty = s.y; } });
+addEventListener('pointermove', (e) => {
+  if (!drag || mode !== 'play') return;
+  s.tx = Math.max(8, Math.min(W - 8, s.tx + (e.clientX - drag.x) * 1.5));
+  s.ty = Math.max(12, Math.min(H - 8, s.ty + (e.clientY - drag.y) * 1.5));
+  drag = { x: e.clientX, y: e.clientY };
 });
-window.addEventListener('pointermove', (e) => {
-  if (!dragging) return;
-  const i = cellAt(e);
-  if (i === null) return;
-  if (i === path[path.length - 2]) path.pop();
-  else if (L.canExtend(s.board, path, i, s.tools)) path.push(i);
-  else return;
-  preview();
-});
-window.addEventListener('pointerup', () => { if (dragging) { dragging = false; commit(); } });
-window.addEventListener('pointercancel', () => { dragging = false; path = []; preview(); });
-$('swap').addEventListener('click', () => { swapping = !swapping; render(); });
-$('restart').addEventListener('click', start);
-start();
+addEventListener('pointerup', () => (drag = null));
+addEventListener('pointercancel', () => (drag = null));
+addEventListener('keydown', (e) => (keys[e.key] = true));
+addEventListener('keyup', (e) => (keys[e.key] = false));
+document.querySelectorAll('[data-start]').forEach((b) => b.addEventListener('click', start));
 </script>
 </body>
 </html>
