@@ -233,6 +233,15 @@ input, textarea { font: inherit; }
 .cut-in { position: fixed; left: 0; right: 0; top: 40%; z-index: 70; pointer-events: none; text-align: center; font-size: clamp(2.4rem, 12vw, 5rem); font-weight: 900; color: #fff; background: linear-gradient(90deg, transparent, #e63946ee 20%, #e63946ee 80%, transparent); transform: rotate(-4deg); animation: cutIn .9s ease-out both; }
 @keyframes cutIn { 0% { opacity: 0; scale: 2; } 18%, 75% { opacity: 1; scale: 1; } 100% { opacity: 0; } }
 
+/* 最終対決 */
+.showdown { border-color: var(--red); }
+.retort { margin: 12px 0; padding: 16px; border: 2px solid var(--red); border-radius: 10px; background: #2a1012; font-size: 1.15rem; font-weight: 800; }
+.duel-status { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 20px; font-size: .85rem; }
+.present-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; text-align: left; }
+.present-card { background: #e3edf2; color: #221a14; text-align: left; padding: 10px 12px; }
+.present-card b { display: block; font-size: .84rem; }
+.present-card span { display: block; font-size: .76rem; line-height: 1.55; }
+
 /* 指ではカードの上からもボードをスクロールできるようにする（糸はピンか2回タップで引く） */
 @media (pointer: coarse) {
   .ev-card { touch-action: pan-x pan-y; }

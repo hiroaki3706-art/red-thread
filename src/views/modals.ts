@@ -95,8 +95,9 @@ function helpModal(): string {
   return frame(`<h2>❓ ${t('遊び方', 'How to play')}</h2>
     <ol class="help-list">
       <li><b>${t('食い違う2枚を結ぶ', 'Tie two conflicting cards')}</b><br>${t('赤いピンからドラッグ、または2枚を順にクリックします。', 'Drag from a red pin, or click two cards in turn.')}</li>
+      <li><b>${t('怪しいだけのカードに注意', 'Beware of suspicious noise')}</b><br>${t('疑わしく見えても、両立するなら矛盾ではありません。', 'A card can look damning and still contradict nothing.')}</li>
       <li><b>${t('嘘を崩すと新しい証拠が出る', 'Breaking a lie reveals new evidence')}</b><br>${t('関係ない2枚を結ぶと、残りターンが1減ります。', 'Tying unrelated cards costs 1 turn.')}</li>
-      <li><b>${t('犯人を告発する', 'Accuse the culprit')}</b><br>${t('決め手の矛盾まで暴いて告発すると、自白と高いランクが得られます。間違えると信頼度が減ります。', 'Expose the fatal lie first to earn a confession and a high rank. A wrong accusation costs trust.')}</li>
+      <li><b>${t('犯人を告発する', 'Accuse the culprit')}</b><br>${t('決め手の矛盾まで暴いて告発し、最終対決に勝つと自白を引き出せます。間違えると信頼度が減ります。', 'Expose the fatal lie first, then win the showdown to force a confession. A wrong accusation costs trust.')}</li>
     </ol>
     <p class="modal-sub">${t('キー操作：[1〜6] 容疑者で絞り込み ／ [A] 告発 ／ [N] 付箋 ／ [R] 整列 ／ [M] 音 ／ [Esc] 閉じる', 'Keys: [1-6] filter suspect / [A] accuse / [N] note / [R] tidy / [M] sound / [Esc] close')}</p>
     <button class="btn-primary" data-act="closemodal">${t('わかった', 'Got it')}</button>`);

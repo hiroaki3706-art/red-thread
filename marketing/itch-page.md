@@ -22,7 +22,8 @@
 
 - 🔍 事件は毎回組み替わる：5つの事件を勝ち抜く周回型
 - 🧵 偽造された証拠、共犯者の偽証、無実の人の隠し事
-- ⚖️ 決め手を暴けば犯人が自白。事件ごとに S〜C のランク
+- ⚖️ 最終対決：犯人の反論を証拠で崩せば自白。事件ごとに S〜C のランク
+- 🕵️ 怪しいだけの紛らわしい情報も混ざる
 - 🧰 事件を解くたびに捜査ツールを1つ獲得
 - 📅 毎日全員に同じ「本日の特別事件」（過去7日分も遊べる）
 - ✉️ 事件番号つきのリンクで、友だちに同じ事件を挑戦状として送れる
@@ -37,7 +38,8 @@ Find two cards on the corkboard that cannot both be true, and tie them together 
 
 - 🔍 A roguelite run of 5 murders, reshuffled every time
 - 🧵 Forged evidence, lying accomplices, innocents with secrets
-- ⚖️ Expose the fatal lie to force a confession, ranked S to C
+- ⚖️ Final showdown: break the culprit's comebacks with evidence to force a confession, ranked S to C
+- 🕵️ Suspicious noise that contradicts nothing
 - 🧰 Pick a new investigation tool after each case
 - 📅 One shared daily case, plus the past 7 days
 - ✉️ Send friends a link to play the exact same cases

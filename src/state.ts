@@ -1,7 +1,7 @@
 import { loadMeta } from './storage';
 import type { ContradictionPair, RunState } from './types';
 
-export type Screen = 'title' | 'board' | 'perkDraft' | 'caseClear' | 'runEnd';
+export type Screen = 'title' | 'board' | 'showdown' | 'perkDraft' | 'caseClear' | 'runEnd';
 export type Modal = 'accuse' | 'brief' | 'log' | 'achievements' | 'help' | 'confirmNew' | 'confirmDaily' | 'archive';
 
 export const state = {

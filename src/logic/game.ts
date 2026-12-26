@@ -1,9 +1,10 @@
 import { generateCase, layoutBoardCards } from '../caseGen';
 import { CREDIBILITY, SCORE, TOTAL_CASES, TURN_OVERFLOW } from '../constants';
 import { createRng, dailySeedFromDate } from '../rng';
-import type { AchievementId, ContradictionPair, RunState, Suspect } from '../types';
+import type { AchievementId, CaseData, ContradictionPair, RunState, Suspect } from '../types';
 import { cardsConflict } from './claims';
-import { caseRank } from './rank';
+import { caseRank, demote } from './rank';
+import { SHOWDOWN_MAX_MISSES, breaksRetort, showdownChoices, showdownRounds } from './showdown';
 
 export function createRun(seed: number, dailyDate?: string): RunState {
   const daily = dailyDate !== undefined;
@@ -85,10 +86,15 @@ export function linkCards(run: RunState, idA: string, idB: string): LinkResult {
   return { kind: 'solved', pair, unlocked: unlocked.map((x) => x.id), achievements };
 }
 
+export type ClearResult = { kind: 'caseClear' | 'runWon'; achievements: AchievementId[] };
+
 export type AccuseResult =
   | { kind: 'ignored' }
   | { kind: 'wrong'; suspect: Suspect; gameOver: boolean }
-  | { kind: 'caseClear' | 'runWon'; achievements: AchievementId[] };
+  | { kind: 'showdown' }
+  | ClearResult;
+
+const fatalSolved = (c: CaseData): boolean => c.contradictions.every((p) => !p.isFatal || p.solved);
 
 export function accuse(run: RunState, suspectId: string): AccuseResult {
   const c = run.currentCase;
@@ -101,28 +107,65 @@ export function accuse(run: RunState, suspectId: string): AccuseResult {
     suspect.cleared = true;
     return { kind: 'wrong', suspect, gameOver: run.credibility <= 0 };
   }
+  // 決め手を押さえていれば、自白をかけた最終対決に入る
+  if (fatalSolved(c) && showdownRounds(c).length > 0) {
+    run.phase = 'showdown';
+    run.showdown = { round: 0, misses: 0 };
+    return { kind: 'showdown' };
+  }
+  return finishCase(run, { confessed: fatalSolved(c), bonus: 0 });
+}
 
-  const fatalSolved = c.contradictions.every((p) => !p.isFatal || p.solved);
-  const perfect = c.wrongLinksThisCase === 0 && fatalSolved;
+export type PresentResult =
+  | { kind: 'ignored' }
+  | { kind: 'hit' | 'miss' }
+  | (ClearResult & { confessed: boolean });
+
+export function presentEvidence(run: RunState, cardId: string): PresentResult {
+  const c = run.currentCase;
+  const duel = run.showdown;
+  const rounds = showdownRounds(c);
+  const card = showdownChoices(c).find((x) => x.id === cardId);
+  if (run.phase !== 'showdown' || !duel || !card) return { kind: 'ignored' };
+
+  const finish = (confessed: boolean): PresentResult => {
+    const bonus = duel.round * SCORE.showdownHit;
+    run.showdown = undefined;
+    return { ...finishCase(run, { confessed, bonus }), confessed };
+  };
+  if (!breaksRetort(c, rounds[duel.round], card)) {
+    duel.misses++;
+    return duel.misses >= SHOWDOWN_MAX_MISSES ? finish(false) : { kind: 'miss' };
+  }
+  duel.round++;
+  return duel.round >= rounds.length ? finish(true) : { kind: 'hit' };
+}
+
+function finishCase(run: RunState, outcome: { confessed: boolean; bonus: number }): ClearResult {
+  const c = run.currentCase;
+  const culprit = c.suspects.find((s) => s.isCulprit) as Suspect;
+  const solvedFatal = fatalSolved(c);
+  const perfect = c.wrongLinksThisCase === 0 && solvedFatal;
   // 当てずっぽうの告発が推理より高得点にならないように、決め手を暴いた時だけ加点する
-  const turnsBonus = fatalSolved ? c.turnsLeft * SCORE.perTurnLeft : 0;
-  const base = SCORE.solveBase + c.caseNum * SCORE.perCase;
+  const turnsBonus = solvedFatal ? c.turnsLeft * SCORE.perTurnLeft : 0;
+  const base = SCORE.solveBase + c.caseNum * SCORE.perCase + outcome.bonus;
   const multiplier = run.perks.includes('reputation') ? SCORE.reputationMultiplier : 1;
   const gained = Math.round((base + turnsBonus + (perfect ? SCORE.perfect : 0)) * multiplier);
 
   run.score += gained;
   run.solvedCases++;
   if (perfect) run.perfectCases++;
-  const rank = caseRank(c);
+  // 決め手があるのに自白を取れなかった場合は一段下げる
+  const rank = solvedFatal && !outcome.confessed ? demote(caseRank(c)) : caseRank(c);
   (run.ranks ??= []).push(rank);
   run.lastCleared = {
     caseNum: c.caseNum,
-    culprit: suspect,
+    culprit,
     scoreGained: gained,
     perfect,
     turnsBonus,
     rank,
-    confession: fatalSolved ? c.confession : '',
+    confession: outcome.confessed ? c.confession : '',
   };
 
   const achievements: AchievementId[] = ['first_solve'];

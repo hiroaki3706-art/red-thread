@@ -1,5 +1,6 @@
 import { SETTINGS, SUSPECT_POOL } from './data';
 import { t } from './i18n';
+import { DECOY_PATTERNS } from './logic/decoys';
 import { CONFESSIONS } from './logic/motives';
 import { ALIBI_PATTERNS, EXCUSE_PATTERNS, FORGERY_PATTERNS } from './logic/patterns';
 import type { CardDraft, PairDraft, Scene } from './logic/patterns';
@@ -30,6 +31,7 @@ export function generateCase(
   const victimName = rng.pick(setting.victims);
   const weapon = rng.pick(setting.weapons);
   const crimeTime = rng.pick(CRIME_TIMES);
+  const plainVictim = victimName.split(/（| \(/)[0];
   const preTime = shiftMinutes(crimeTime, -4);
   const afterTime = shiftMinutes(crimeTime, 12);
 
@@ -103,6 +105,7 @@ export function generateCase(
       cardB: pushCard(pair.proof, layer).id,
       title: pair.title,
       explanation: pair.explanation,
+      retort: pair.retort,
       solved: false,
     });
   };
@@ -273,6 +276,16 @@ export function generateCase(
     claims: [],
   });
 
+  // 読まないと見抜けないように、怪しいだけのカードを後半ほど多く混ぜる
+  const decoyCount = isDaily ? 3 : Math.min(3, Math.ceil((caseNum + 1) / 2));
+  const decoyRooms = setting.rooms.filter((r) => r !== crimeRoom);
+  const decoyTargets = rng.shuffle(suspects);
+  rng.shuffle(DECOY_PATTERNS)
+    .slice(0, decoyCount)
+    .forEach((decoy, i) => {
+      pushCard(decoy({ suspect: decoyTargets[i], room: rng.pick(decoyRooms), victim: plainVictim }));
+    });
+
   if (perks.includes('autoclear')) corrobTarget.cleared = true;
 
   if (perks.includes('backup')) {
@@ -293,7 +306,7 @@ export function generateCase(
 
   layoutBoardCards(cards, rng);
 
-  const confession = rng.pick(CONFESSIONS).replace('{victim}', victimName.split(/（| \(/)[0]);
+  const confession = rng.pick(CONFESSIONS).replace('{victim}', plainVictim);
 
   const baseTurns = isDaily ? 8 : 5 + caseNum;
   const maxTurns = baseTurns + (perks.includes('lockdown') ? 2 : 0);

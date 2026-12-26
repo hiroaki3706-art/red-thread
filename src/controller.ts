@@ -3,13 +3,14 @@ import { SEED_PARAM } from './constants';
 import { generateCase, layoutBoardCards } from './caseGen';
 import { switchLang, t } from './i18n';
 import { PERKS } from './data';
-import { accuse, createRun, linkCards } from './logic/game';
+import { accuse, createRun, linkCards, presentEvidence } from './logic/game';
+import type { ClearResult } from './logic/game';
 import { createRng, parseSeed, todayDateStr } from './rng';
 import { buildShareText } from './share';
 import { resetCaseUi, state } from './state';
 import type { Modal } from './state';
 import { clearRun, isTutorialSeen, loadRun, markTutorialSeen, saveMeta, saveRun } from './storage';
-import type { AchievementId, PerkId, StickyNote } from './types';
+import type { AchievementId, PerkId, RunState, StickyNote } from './types';
 import { showAchievement, showCutIn, showToast } from './ui/toast';
 import { render } from './views/render';
 
@@ -168,30 +169,64 @@ export function accuseSuspect(suspectId: string): void {
     return;
   }
 
-  meta.bestScore = Math.max(meta.bestScore, run.score);
   if (result.kind === 'wrong') {
     sfx.fail();
     if (result.gameOver) {
+      meta.bestScore = Math.max(meta.bestScore, run.score);
       clearRun();
       state.screen = 'runEnd';
     } else {
       showToast(t(`誤認逮捕！${result.suspect.name}は潔白でした（信頼度 残り${run.credibility}）`, `Wrong arrest! ${result.suspect.name} is innocent (trust left: ${run.credibility})`), 'bad');
     }
+  } else if (result.kind === 'showdown') {
+    sfx.contradiction();
+    state.screen = 'showdown';
+    showCutIn(t('最終対決', 'SHOWDOWN'));
   } else {
-    sfx.solve();
-    meta.totalSolved++;
-    if (result.kind === 'runWon') {
-      const date = run.currentCase.dailyDate;
-      if (run.mode === 'campaign') meta.wins++;
-      else if (date && !meta.dailyClearedDates.includes(date)) meta.dailyClearedDates.push(date);
-      clearRun();
-      state.screen = 'runEnd';
-    } else {
-      state.screen = 'caseClear';
-    }
-    unlock(result.achievements);
+    completeCase(run, result);
   }
   saveMeta(meta);
+  persist();
+  render();
+}
+
+function completeCase(run: RunState, result: ClearResult): void {
+  const { meta } = state;
+  sfx.solve();
+  meta.totalSolved++;
+  meta.bestScore = Math.max(meta.bestScore, run.score);
+  if (result.kind === 'runWon') {
+    const date = run.currentCase.dailyDate;
+    if (run.mode === 'campaign') meta.wins++;
+    else if (date && !meta.dailyClearedDates.includes(date)) meta.dailyClearedDates.push(date);
+    clearRun();
+    state.screen = 'runEnd';
+  } else {
+    state.screen = 'caseClear';
+  }
+  unlock(result.achievements);
+}
+
+export function present(cardId: string): void {
+  const { run } = state;
+  if (!run) return;
+  const result = presentEvidence(run, cardId);
+  switch (result.kind) {
+    case 'ignored':
+      return;
+    case 'hit':
+      sfx.contradiction();
+      showCutIn(t('崩れた！', 'BROKEN!'));
+      break;
+    case 'miss':
+      sfx.snap();
+      showToast(t('その証拠では崩せません。あと1回間違えると口を閉ざします。', 'That does not break it. One more miss and they stop talking.'), 'bad');
+      break;
+    default:
+      if (result.confessed) showCutIn(t('自白！', 'CONFESSION!'));
+      completeCase(run, result);
+      saveMeta(state.meta);
+  }
   persist();
   render();
 }

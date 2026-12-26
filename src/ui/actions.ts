@@ -33,6 +33,7 @@ const HANDLERS: Record<string, Handler> = {
   openaccuse: () => game.openModal('accuse'),
   closemodal: () => game.closeModal(),
   align: () => game.alignCards(),
+  present: (el) => game.present(el.dataset.id ?? ''),
   filter: (el) => game.toggleFilter(el.dataset.id ?? ''),
   accuse: (el) => game.accuseSuspect(el.dataset.id ?? ''),
   closebanner: () => {

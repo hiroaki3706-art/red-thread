@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { accuse, createRun, linkCards } from '../src/logic/game';
+import { accuse, createRun, linkCards, presentEvidence } from '../src/logic/game';
+import { breaksRetort, showdownChoices, showdownRounds } from '../src/logic/showdown';
 import type { RunState } from '../src/types';
 
 const culpritId = (run: RunState): string => run.currentCase.suspects.find((s) => s.isCulprit)!.id;
@@ -44,5 +45,47 @@ describe('赤い糸', () => {
     const before = run.currentCase.turnsLeft;
     expect(linkCards(run, truths[0].id, truths[1].id).kind).toBe('wrong');
     expect(run.currentCase.turnsLeft).toBe(before - 1);
+  });
+});
+
+describe('最終対決', () => {
+  const reachShowdown = (): RunState => {
+    const run = createRun(123);
+    for (const p of run.currentCase.contradictions) linkCards(run, p.cardA, p.cardB);
+    expect(accuse(run, culpritId(run)).kind).toBe('showdown');
+    return run;
+  };
+  const pick = (run: RunState, correct: boolean): string => {
+    const c = run.currentCase;
+    const pair = showdownRounds(c)[run.showdown!.round];
+    return showdownChoices(c).find((x) => breaksRetort(c, pair, x) === correct)!.id;
+  };
+
+  it('反論を全部崩すと自白してSになる', () => {
+    const run = reachShowdown();
+    expect(presentEvidence(run, pick(run, true)).kind).toBe('hit');
+    expect(presentEvidence(run, pick(run, true))).toMatchObject({ kind: 'caseClear', confessed: true });
+    expect(run.lastCleared?.rank).toBe('S');
+    expect(run.lastCleared?.confession).toBeTruthy();
+  });
+
+  it('2回外すと黙秘され、ランクが下がる', () => {
+    const run = reachShowdown();
+    expect(presentEvidence(run, pick(run, false)).kind).toBe('miss');
+    expect(presentEvidence(run, pick(run, false))).toMatchObject({ confessed: false });
+    expect(run.lastCleared?.rank).toBe('A');
+    expect(presentEvidence(run, 'c1').kind).toBe('ignored');
+  });
+
+  it('どの事件でも各反論を崩せる証拠がある', () => {
+    for (let seed = 1; seed <= 500; seed++) {
+      const run = createRun(seed);
+      for (const p of run.currentCase.contradictions) linkCards(run, p.cardA, p.cardB);
+      const c = run.currentCase;
+      expect(showdownRounds(c)).toHaveLength(2);
+      for (const p of showdownRounds(c)) {
+        expect(showdownChoices(c).some((x) => breaksRetort(c, p, x)), `seed ${seed}`).toBe(true);
+      }
+    }
   });
 });

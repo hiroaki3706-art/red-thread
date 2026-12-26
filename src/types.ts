@@ -77,6 +77,7 @@ export interface ContradictionPair {
   cardB: string;
   title: string;
   explanation: string;
+  retort?: string;
   targetSuspectId: string;
   unlocksLayer: number;
   clearsSuspectId?: string;
@@ -143,11 +144,17 @@ export interface RunState {
   phase: RunPhase;
   /** 解決した事件のランクを順に記録（古い保存データには無い） */
   ranks?: Rank[];
+  showdown?: ShowdownState;
   lastCleared: ClearedInfo | null;
   draftOptions: PerkId[];
 }
 
-export type RunPhase = 'board' | 'caseClear' | 'perkDraft';
+export type RunPhase = 'board' | 'showdown' | 'caseClear' | 'perkDraft';
+
+export interface ShowdownState {
+  round: number;
+  misses: number;
+}
 
 export type Rank = 'S' | 'A' | 'B' | 'C';
 

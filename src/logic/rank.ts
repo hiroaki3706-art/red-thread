@@ -6,3 +6,7 @@ export function caseRank(c: CaseData): Rank {
   if (c.wrongLinksThisCase === 0 && c.contradictions.every((p) => p.solved)) return 'S';
   return c.wrongLinksThisCase <= 1 ? 'A' : 'B';
 }
+
+export function demote(rank: Rank): Rank {
+  return rank === 'S' ? 'A' : rank === 'A' ? 'B' : 'C';
+}

@@ -2,6 +2,7 @@ import { state } from '../state';
 import { boardHtml, topBarHtml } from './board';
 import { modalHtml } from './modals';
 import { caseClearHtml, perkDraftHtml, runEndHtml } from './results';
+import { showdownHtml } from './showdown';
 import { drawThreads } from './threads';
 import { titleHtml } from './title';
 
@@ -11,6 +12,8 @@ function screenHtml(): string {
   switch (screen) {
     case 'board':
       return boardHtml(run);
+    case 'showdown':
+      return showdownHtml(run);
     case 'caseClear':
       return caseClearHtml(run);
     case 'perkDraft':
