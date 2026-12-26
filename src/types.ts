@@ -54,7 +54,22 @@ export interface EvidenceCard {
   isLie: boolean;
   isForged?: boolean;
   solved: boolean;
+  /** そのカードが主張する事実。食い違いの判定に使う */
+  claims: Claim[];
 }
+
+/** 犯行時刻を基準にした事実の主張 */
+export type Claim =
+  | { type: 'at'; who: string; room: string }
+  | { type: 'notAt'; who: string; room: string }
+  | { type: 'alone'; who: string; room: string }
+  | { type: 'emptyRoom'; room: string }
+  | { type: 'did'; who: string; deed: Deed }
+  | { type: 'didNot'; who: string; deed: Deed }
+  | { type: 'recording'; id: string }
+  | { type: 'invalidRecording'; id: string };
+
+export type Deed = 'enterCrimeRoom' | 'useDevice' | 'touchWeapon' | 'callWitness' | 'changeClothes';
 
 export interface ContradictionPair {
   id: string;
@@ -106,7 +121,7 @@ export interface CaseData {
   maxTurns: number;
   turnsLeft: number;
   wrongLinksThisCase: number;
-  perkUsedThisCase: Record<string, boolean>;
+  perkUsedThisCase: Partial<Record<PerkId, boolean>>;
   highlightedHintCardId: string | null;
 }
 
@@ -121,7 +136,21 @@ export interface RunState {
   solvedCases: number;
   perfectCases: number;
   totalWrongLinks: number;
-  currentCase: CaseData | null;
+  currentCase: CaseData;
+  /** 再開時に戻る画面 */
+  phase: RunPhase;
+  lastCleared: ClearedInfo | null;
+  draftOptions: PerkId[];
+}
+
+export type RunPhase = 'board' | 'caseClear' | 'perkDraft';
+
+export interface ClearedInfo {
+  caseNum: number;
+  culprit: Suspect;
+  scoreGained: number;
+  perfect: boolean;
+  turnsBonus: number;
 }
 
 export interface MetaStats {

@@ -3,15 +3,18 @@
 毎回論理生成される事件の「矛盾」をコルクボード上で赤い糸で結び、真犯人を追い詰める周回型・論理推理ローグライト。
 
 ## 特徴
-- **論理整合性100%の自動生成エンジン**：アリバイの嘘、改ざん・偽造された提出証拠、共犯者の偽証カバー、無実の隠し事（赤ヘリング）を毎回シード付きで生成。
-- **物理感のあるコルクボードUI**：ピンからドラッグ（または2枚クリック）で赤い糸を結び、カード本体のドラッグや付箋メモで自由に盤面を整理可能。
-- **デイリー特別事件 & 8種の実績**：毎日共通シードの特別事件に挑戦し、ネタバレなしの戦績テキストをシェア可能。
+- **自動生成の事件**：アリバイの嘘、偽造された提出証拠、共犯者の偽証、無実の人の隠し事を、事件番号（シード）ごとに組み立てます。
+- **整合性テスト**：正解の組は食い違い、本当のことを述べるカード同士は食い違わないことを、事件ごとに2,000通りのシードで検査します。
+- **コルクボードUI**：ピンからドラッグ（または2枚を順にクリック）で赤い糸を結びます。カードの移動と付箋メモも使えます。
+- **本日の特別事件と8種の実績**：日付ごとに共通の事件に挑戦し、結果をコピーして共有できます。
 
 ## ローカル開発・ビルド
 
 ```bash
 npm install
 npm run dev          # 開発サーバー起動
+npm test             # 事件生成とゲームルールのテスト
+npm run lint         # 静的解析
 npm run build        # 型チェック + 本番ビルド (dist/)
 npm run build:itch   # itch.io 配布用 ZIP 生成 (release/red-thread-itch.zip)
 ```
@@ -25,4 +28,15 @@ npm run build:itch   # itch.io 配布用 ZIP 生成 (release/red-thread-itch.zip
    npx tauri init --app-name "RED THREAD" --window-title "RED THREAD" --frontend-dist "../dist" --dev-url "http://localhost:5173"
    ```
 3. ビルド: `npx tauri build`（macOS `.app`/`.dmg`・Windows `.exe`/`.msi` を生成）
-4. Steamworks SDK 連携は `steamworks-rs` クレートを Tauri バックエンドに追加し、`src/main.ts` の `unlockAchievement` から IPC 呼び出しするだけで Steam 実績へ 1:1 接続可能。
+4. Steamworks SDK 連携は `steamworks-rs` クレートを Tauri バックエンドに追加し、`src/controller.ts` の `unlock` から IPC 呼び出しするだけで Steam 実績へ 1:1 接続可能。
+
+## ソース構成
+
+| 場所 | 役割 |
+|---|---|
+| `src/logic/` | 事件のパターン、食い違い判定、ゲームルール（画面に依存しない） |
+| `src/caseGen.ts` | 事件の組み立てとカード配置 |
+| `src/controller.ts` | 操作を受けて状態・保存・画面を更新 |
+| `src/views/` | 画面のHTMLと赤い糸の描画 |
+| `src/ui/` | クリック、キー、ドラッグ、通知 |
+| `src/storage.ts` | ブラウザへの保存 |
