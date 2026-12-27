@@ -1,7 +1,9 @@
 // ホーム画面と、オンラインの待合室。
 import { isMuted } from '../../audio';
 import { CODE_LENGTH, type MatchKind } from '../online/match';
+import type { Profile } from '../base/profile';
 import { btn, esc } from './html';
+import { wallet } from './meta';
 
 export interface HomeInfo {
   number: number;
@@ -9,6 +11,9 @@ export interface HomeInfo {
   cleared: boolean;
   easy: { done: number; total: number };
   hard: { done: number; total: number };
+  profile: Profile;
+  /** 開けなかったURLの説明など */
+  notice: string;
 }
 
 export interface Lobby {
@@ -27,12 +32,15 @@ export function homeHtml(h: HomeInfo): string {
     <p class="boot">NIGHT-PC &gt; 2:47 AM &gt; 不審な動作を検出しました</p>
     <h1 class="logo">ウイルス追放</h1>
     <p class="lead">深夜、あなたのPCの中に何かがいる。<br>調べて、順番を考えて、追い出してください。</p>
+    ${wallet(h.profile)}<p class="error" role="alert">${esc(h.notice)}</p>
     <div class="cards">
       ${card('daily', '', '📅', '本日の感染', `毎日1問。第${h.number}回`, h.cleared ? '✅ クリア済み' : h.streak > 0 ? `🔥 ${h.streak}日連続中` : '未挑戦')}
       ${card('story', 'easy', '📖', '物語（やさしい）', '操作を覚えながら進む8章', `${h.easy.done} / ${h.easy.total}章`)}
       ${card('story', 'hard', '🔥', '物語（むずかしい）', '新しい仕掛けの6章', `${h.hard.done} / ${h.hard.total}章`)}
+      ${card('lobby', 'versus', '⚔️', '対戦', 'カードでウイルスを送り合う3分勝負')}
       ${card('lobby', 'coop', '🤝', '2人で協力', '調べる人と操作する人に分かれる')}
-      ${card('lobby', 'versus', '⚔️', 'オンライン対戦', '同じ感染を、どちらが先に駆除するか')}
+      ${card('maker', '', '🛠', 'ウイルス工房', '問題を作って友だちに配る')}
+      ${card('base', '', '💻', 'マイPC', 'コインで設備を強化する')}
       ${card('practice', '', '🎲', '練習問題', '何問でも。記録は残りません')}
     </div>
     <div class="row center">${btn('mute', '', isMuted() ? '🔇 音：切' : '🔊 音：入')}</div>
@@ -43,15 +51,15 @@ export function lobbyHtml(l: Lobby): string {
   const coop = l.kind === 'coop';
   const about = coop
     ? '<p><b>調査担当</b>はハッシュや正規ファイル一覧を見られますが、操作できません。<b>操作担当</b>は操作できますが、ハッシュが見えません。話しながら進めてください（通話するか、画面内のチャットを使います）。</p>'
-    : '<p>二人に同じ端末が配られます。先にウイルスを追い出した方が勝ちです。相手の進み具合が画面に出ます。</p>';
+    : '<p>電力⚡をためて、カードで相手のPCにウイルスを送り込みます。自分に届いたウイルスは放っておくと耐久力を削るので、駆除してください（駆除すると電力が戻ります）。3分後に耐久力が多い方の勝ちです。</p>';
   const body = l.step === 'waiting'
     ? `<p>この合言葉を相手に伝えてください。</p><p class="code">${esc(l.code)}</p>
        <div class="row center">${btn('copy-code', l.code, '合言葉をコピー', 'class="primary"')}</div><p>相手の参加を待っています…</p>`
     : l.step === 'joining' ? '<p>接続しています…</p>'
-      : `<div class="row center">${btn('host', '', '部屋を作る', 'class="primary"')}</div>
+      : `${coop ? '' : `<div class="row center">${btn('cpu', '', '🤖 ひとりでCPUと対戦', 'class="primary"')}</div><p>友だちと戦う場合：</p>`}<div class="row center">${btn('host', '', '部屋を作る', coop ? 'class="primary"' : '')}</div>
          <p>または、相手の合言葉を入力して参加します。</p>
          <form data-join class="row center"><input name="code" maxlength="${CODE_LENGTH}" placeholder="合言葉" aria-label="合言葉" autocomplete="off" autocapitalize="characters" required><button>参加する</button></form>`;
-  return `<div class="home"><h1 class="logo small">${coop ? '🤝 2人で協力' : '⚔️ オンライン対戦'}</h1>
+  return `<div class="home"><h1 class="logo small">${coop ? '🤝 2人で協力' : '⚔️ 対戦'}</h1>
     <div class="window panel"><div class="titlebar">接続の準備</div><div class="window-body">${about}${body}
       <p class="error" role="alert">${esc(l.error)}</p>
       <p class="note">2台のブラウザを直接つなぎます（仲介に PeerJS の無料サーバーを使用）。接続する相手には、あなたのIPアドレスが伝わります。知っている人と遊んでください。</p></div></div>

@@ -1,5 +1,6 @@
 // 協力と対戦の決まりごと。通信にも画面にも依存しない。
-import type { Stage, State } from '../types';
+import { isCard, type CardId } from '../battle/cards';
+import { LIVE_NAMES, type LiveName } from '../live/behaviors';
 
 export type MatchKind = 'coop' | 'versus';
 /** 協力では、調べる人と操作する人に分かれる */
@@ -12,6 +13,7 @@ export const otherRole = (role: Role): Role => (role === 'analyst' ? 'operator' 
 export const DEVICE_ACTIONS = ['kill', 'suspend', 'resume', 'delete', 'repair', 'startup', 'network', 'reboot', 'restart'] as const;
 export type DeviceAction = (typeof DEVICE_ACTIONS)[number];
 export const isDeviceAction = (name: string): name is DeviceAction => (DEVICE_ACTIONS as readonly string[]).includes(name);
+const isLive = (name: unknown): name is LiveName => (LIVE_NAMES as readonly unknown[]).includes(name);
 
 export type Message =
   | { t: 'start'; kind: MatchKind; seed: number; guestRole: Role | null }
@@ -19,10 +21,16 @@ export type Message =
   | { t: 'request'; name: DeviceAction; id: string }
   /** ホスト → ゲスト：この順で適用して */
   | { t: 'apply'; name: DeviceAction; id: string }
+  /** ホスト → ゲスト：ウイルスが勝手にしたこと */
+  | { t: 'live'; name: LiveName; id: string }
   | { t: 'mark'; id: string }
   | { t: 'chat'; text: string }
-  | { t: 'progress'; done: number; total: number; turns: number; broke: boolean }
-  | { t: 'cleared'; ms: number; turns: number };
+  /** 対戦：カードで攻撃した */
+  | { t: 'card'; card: CardId }
+  /** 対戦：自分の耐久力 */
+  | { t: 'hp'; hp: number; maxHp: number; threats: number }
+  /** 対戦：ホストが決めた結果（ホストから見た勝敗） */
+  | { t: 'result'; host: 'win' | 'lose' | 'draw' };
 
 export const CHAT_MAX = 80;
 
@@ -37,16 +45,11 @@ export function parseMessage(raw: unknown): Message | null {
     || ((m.t === 'request' || m.t === 'apply') && str(m.name) && isDeviceAction(m.name as string) && str(m.id))
     || (m.t === 'mark' && str(m.id))
     || (m.t === 'chat' && str(m.text))
-    || (m.t === 'progress' && num(m.done) && num(m.total) && num(m.turns) && typeof m.broke === 'boolean')
-    || (m.t === 'cleared' && num(m.ms) && num(m.turns));
+    || (m.t === 'live' && isLive(m.name) && str(m.id))
+    || (m.t === 'card' && isCard(m.card))
+    || (m.t === 'hp' && num(m.hp) && num(m.maxHp) && (m.maxHp as number) > 0 && num(m.threats))
+    || (m.t === 'result' && (m.host === 'win' || m.host === 'lose' || m.host === 'draw'));
   return ok ? (raw as Message) : null;
-}
-
-/** 駆除の進み具合。削除した偽物と、修復した本物の数 */
-export function progress(stage: Stage, state: State): { done: number; total: number } {
-  const targets = stage.files.filter((f) => f.kind === 'malware' || f.kind === 'infected');
-  const done = targets.filter((f) => (f.kind === 'malware' ? state.deleted : state.repaired).includes(f.id)).length;
-  return { done, total: targets.length };
 }
 
 /** 読み間違えやすい文字を除いた合言葉 */

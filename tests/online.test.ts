@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { generate } from '../src/virus/daily/generate';
 import { describeStep, verify } from '../src/virus/daily/help';
-import { CODE_LENGTH, makeCode, normalizeCode, parseMessage, progress } from '../src/virus/online/match';
-import { initialState } from '../src/virus/rules';
+import { CODE_LENGTH, makeCode, normalizeCode, parseMessage } from '../src/virus/online/match';
 
 describe('online messages', () => {
   it('accepts well-formed messages only', () => {
     expect(parseMessage({ t: 'request', name: 'kill', id: 'p-r' })).not.toBeNull();
     expect(parseMessage({ t: 'start', kind: 'versus', seed: 1, guestRole: null })).not.toBeNull();
     for (const bad of [null, 'kill', {}, { t: 'apply', name: 'format', id: '' }, { t: 'chat', text: 'a'.repeat(999) },
-      { t: 'progress', done: 'x', total: 1, turns: 1, broke: false }]) {
+      { t: 'hp', hp: 'x', maxHp: 1, threats: 0 }, { t: 'card', card: 'constructor' }]) {
       expect(parseMessage(bad), JSON.stringify(bad)).toBeNull();
     }
   });
@@ -38,9 +37,4 @@ describe('daily help', () => {
     for (const step of solution) expect(describeStep(stage, step)).not.toContain('undefined');
   });
 
-  it('counts progress from zero', () => {
-    const p = progress(stage, initialState(stage));
-    expect(p.done).toBe(0);
-    expect(p.total).toBeGreaterThan(0);
-  });
 });

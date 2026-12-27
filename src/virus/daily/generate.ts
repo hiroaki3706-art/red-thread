@@ -1,6 +1,9 @@
 // 種（日付など）から、必ず解ける問題を1つ組み立てる。
 import { createRng, shuffled } from '../../logic/rules';
 import { APPDATA, MS, SYS, explorer, file, memo } from '../stages/common';
+import type { Behavior } from '../live/behaviors';
+import type { PartId } from '../maker/code';
+import { PART_IDS } from '../maker/code';
 import type { Stage, VFile, VProc, VStartup } from '../types';
 import { PARTS, type Kit, type Part, type Step } from './modules';
 
@@ -41,9 +44,15 @@ const GREETINGS = [
 ];
 const TAUNTS = ['昨日の手は使えませんよ。', 'そこは見ましたか。', 'おかえりなさい。', '順番、合っていますか。'];
 
-function createKit(random: () => number): Kit {
-  const names = shuffled(MALWARE_NAMES, random);
-  const used = new Set<string>();
+const DOCUMENTS = ['家族写真.jpg', '卒業アルバム.zip', '請求書.xlsx', '企画書.docx', '日記.txt', '年賀状.pdf', '録音.mp3', '確定申告.pdf'];
+const LIVE_BEHAVIORS: Behavior[] = ['ransom', 'worm', 'popup', 'miner', 'spy'];
+
+/** stage を渡すと、すでにある名前や番号と重ならないようにする */
+export function createKit(random: () => number, stage?: Stage): Kit {
+  const taken = new Set(stage?.files.map((f) => f.name));
+  const fresh = shuffled(MALWARE_NAMES, random).filter((name) => !taken.has(name));
+  const names = shuffled(MALWARE_NAMES, random).filter((name) => taken.has(name)).concat(fresh);
+  const used = new Set<string>(stage?.procs.map((p) => String(p.pid)));
   const unique = (make: () => string): string => {
     let value = make();
     while (used.has(value)) value = make();
@@ -60,12 +69,28 @@ function createKit(random: () => number): Kit {
   };
 }
 
-export function generate(seed: number, title: string): Puzzle {
+export interface GenerateOptions {
+  parts?: readonly PartId[];
+  decoys?: number;
+  /** 考えている間もウイルスが動くか */
+  live?: boolean;
+}
+
+export function generate(seed: number, title: string, options: GenerateOptions = {}): Puzzle {
   const random = createRng(seed);
   const kit = createKit(random);
-  const parts: Part[] = shuffled(PARTS, random).slice(0, PARTS_PER_PUZZLE).map((build) => build(kit));
+  const builders = options.parts
+    ? options.parts.map((id) => PARTS[PART_IDS.indexOf(id)])
+    : shuffled(PARTS, random).slice(0, PARTS_PER_PUZZLE);
+  const parts: Part[] = builders.map((build) => build(kit));
+  if (options.live !== false) {
+    const behaviors = shuffled(LIVE_BEHAVIORS, random);
+    parts.forEach((part, i) => {
+      if (part.procs[0]) part.procs[0].behavior = behaviors[i % behaviors.length];
+    });
+  }
 
-  const decoys = shuffled(DECOYS, random).slice(0, DECOYS_PER_PUZZLE);
+  const decoys = shuffled(DECOYS, random).slice(0, options.decoys ?? DECOYS_PER_PUZZLE);
   const decoyFiles = decoys.map((d, i) =>
     // 1つは昨夜の更新にして、日付だけでは決められないようにする
     file(`decoy${i}`, d.folder, d.name, d.kind, d.signer, i === 0 ? '12/27 00:40' : '03/12 09:00', `${kit.pick([64, 140, 410])} KB`,
@@ -92,11 +117,12 @@ export function generate(seed: number, title: string): Puzzle {
     brief: '今日の端末には、仕掛けが3つ混ざっています。正規ファイル一覧と照らし合わせて、すべて追い出してください。',
     greeting: kit.pick(GREETINGS),
     taunt: kit.pick(TAUNTS),
-    files: shuffled([windows, ...decoyFiles, ...all, list], random),
+    files: [...shuffled([windows, ...decoyFiles, ...all, list], random),
+      ...DOCUMENTS.map((name, i) => file(`doc${i}`, 'C:\\Users\\night\\Documents', name, 'data', '—', '11/02 21:10', '2 MB'))],
     procs,
     startups: shuffled([...decoyStartups, ...parts.flatMap((p) => p.startups)], random),
     connections: dials.length === 0 ? undefined : shuffled([
-      { pid: decoyProcs[0].pid, dest: 'update.example.com' },
+      ...decoyProcs.slice(0, 1).map((p) => ({ pid: p.pid, dest: 'update.example.com' })),
       ...dials.map((pid) => ({ pid, dest: '203.0.113.9' })),
     ], random),
     log: parts.flatMap((p) => p.log).sort(),

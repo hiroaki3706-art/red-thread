@@ -30,6 +30,8 @@ export interface VProc {
   infects?: string[];
   /** タスクマネージャーに表示されない。PID を指定して操作する */
   cloaked?: boolean;
+  /** 時間がたつと勝手にすること */
+  behavior?: import('./live/behaviors').Behavior;
 }
 
 export interface VStartup {
@@ -81,6 +83,8 @@ export interface State {
   /** 端末の状態を変えた操作の回数 */
   turns: number;
   reboots: number;
+  /** 暗号化された書類の数 */
+  encrypted: number;
 }
 
 export interface Result {

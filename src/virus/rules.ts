@@ -12,12 +12,13 @@ export function initialState(stage: Stage): State {
     repaired: [],
     turns: 0,
     reboots: 0,
+    encrypted: 0,
   };
 }
 
 const copy = (s: State): State => ({
   procs: { ...s.procs }, deleted: [...s.deleted], disabled: [...s.disabled], log: [...s.log],
-  online: s.online, unlocked: [...s.unlocked], repaired: [...s.repaired], turns: s.turns, reboots: s.reboots,
+  online: s.online, unlocked: [...s.unlocked], repaired: [...s.repaired], turns: s.turns, reboots: s.reboots, encrypted: s.encrypted,
 });
 
 const fileOf = (stage: Stage, id: string): VFile => {
