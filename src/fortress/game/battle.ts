@@ -1,267 +1,246 @@
-// 攻撃の計算。乱数を使わないので、同じ守りと同じ操作なら必ず同じ結果になる
-// （リプレイと、サーバーでの結果の確認に使う）。画面には依存しない。
-import { ABILITIES, BUILDINGS, DEFENSES, GRID, UNITS, UNIT_IDS, type AbilityId, type BuildingId, type UnitId } from './content';
+// ハッキングの進行。乱数は使わないので、サーバーが同じ操作列から同じ結果を出せる。
+import { CREDENTIALS, HOSTS, HOST_IDS, INTERNET_FACING, LINKS, type ControlId, type HostId, type RealHost, type ToolId } from './content';
 
-export const TICKS_PER_SECOND = 10;
-export const MAX_TICKS = 75 * TICKS_PER_SECOND;
-const DT = 1 / TICKS_PER_SECOND;
-const ABILITY_RADIUS = 1.6;
-const BACKDOOR_DAMAGE = 320;
-const ZERODAY_TICKS = 6 * TICKS_PER_SECOND;
+export interface Defense {
+  patch: Record<RealHost, number>;
+  password: Record<RealHost, number>;
+  controls: Record<ControlId, number>;
+}
+export type Tools = Record<ToolId, number>;
 
-export interface Building { id: number; type: BuildingId; level: number; x: number; y: number }
-export type Army = Record<UnitId, number>;
-export type UnitLevels = Record<UnitId, number>;
+export const ACTION_IDS = ['scan', 'vuln', 'exploit', 'crack', 'phish', 'sqli', 'privesc', 'creds', 'login', 'exfil', 'encrypt', 'clearlog', 'zeroday'] as const;
+export type ActionId = (typeof ACTION_IDS)[number];
+export interface Action { type: ActionId; host: HostId }
 
-export type Action =
-  | { t: number; unit: UnitId; x: number; y: number }
-  | { t: number; ability: AbilityId; x: number; y: number };
+export const ACTIONS: Record<ActionId, { name: string; role: string; noise: number }> = {
+  scan: { name: 'ポートスキャン', role: '開いている入口を調べる。最初の一歩', noise: 3 },
+  vuln: { name: '脆弱性診断', role: '守りの弱点を調べる。失敗を避けられる', noise: 5 },
+  exploit: { name: '脆弱性を突く', role: '修正パッチの遅れを突いて侵入', noise: 9 },
+  crack: { name: 'パスワード解析', role: '総当たりで侵入。目立つ', noise: 16 },
+  phish: { name: '偽メールを送る', role: '社員をだまして社員PCに侵入', noise: 7 },
+  sqli: { name: 'SQLインジェクション', role: 'Webアプリ経由で顧客情報の一部を抜く', noise: 12 },
+  privesc: { name: '権限昇格', role: '一般ユーザーから管理者になる', noise: 8 },
+  creds: { name: '認証情報を探す', role: '保存された他の機器のパスワードを集める', noise: 9 },
+  login: { name: '盗んだ認証でログイン', role: '正規の利用者を装うので静か', noise: 3 },
+  exfil: { name: 'データを持ち出す', role: '情報を外へ送る。成功すると報酬', noise: 15 },
+  encrypt: { name: '暗号化して脅す', role: 'ランサムウェア。追加の報酬だが非常に目立つ', noise: 25 },
+  clearlog: { name: 'ログを消す', role: '痕跡を消して追跡を遅らせる(2回まで)', noise: 0 },
+  zeroday: { name: 'ゼロデイ攻撃', role: '未公表の弱点。どんな守りも破って管理者になる', noise: 4 },
+};
 
-export interface Structure extends Building { hp: number; max: number; offUntil: number }
-export interface Unit { id: number; type: UnitId; level: number; x: number; y: number; hp: number; max: number; target: number; path: number[]; seen: number; revealedUntil: number; copy: boolean }
-export interface Effect { kind: 'shot' | 'hit' | 'boom' | 'trap' | 'zeroday' | 'backdoor' | 'spawn'; x: number; y: number; tx?: number; ty?: number }
+export const MAX_ACTIONS = 60;
+const LIMIT = 100;
+const NETWORK: ActionId[] = ['scan', 'vuln', 'exploit', 'crack', 'phish', 'sqli', 'zeroday'];
+/** 持ち出せる情報の割合 */
+const SHARE = { file: 0.35, db: 0.65, sqli: 0.3 };
+const DECOY_ALARM = [0, 20, 35, 50];
 
 export interface Battle {
-  tick: number;
-  structures: Structure[];
-  units: Unit[];
-  levels: UnitLevels;
-  army: Army;
-  abilities: Record<AbilityId, number>;
-  /** 壊れた回数。道を探し直す目印 */
-  version: number;
-  nextId: number;
-  /** この1コマで起きたこと（描画用） */
-  effects: Effect[];
+  defense: Defense;
+  tools: Tools;
+  trace: number;
+  /** 0: 未侵入 1: 一般ユーザー 2: 管理者 */
+  access: Record<HostId, number>;
+  scanned: HostId[];
+  diagnosed: HostId[];
+  creds: HostId[];
+  taken: string[];
+  encrypted: HostId[];
+  zerodays: number;
+  wipes: number;
+  count: number;
 }
 
-/** 外周の1マスは「インターネット」。そこからしか送り込めない */
-export const isEdge = (x: number, y: number): boolean => x === 0 || y === 0 || x === GRID - 1 || y === GRID - 1;
-export const inGrid = (x: number, y: number): boolean => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < GRID && y < GRID;
-const level = <T,>(values: T[], n: number): T => values[Math.min(values.length, Math.max(1, n)) - 1];
+export interface Line { kind: 'cmd' | 'ok' | 'fail' | 'info' | 'alert'; text: string }
 
-export function createBattle(base: Building[], levels: UnitLevels, army: Army): Battle {
-  return {
-    tick: 0,
-    structures: base.map((b) => {
-      const hp = level(BUILDINGS[b.type].hp, b.level);
-      return { ...b, hp, max: hp, offUntil: 0 };
-    }),
-    units: [], levels: { ...levels }, army: { ...army }, abilities: { zeroday: 1, backdoor: 1 }, version: 0, nextId: 1, effects: [],
-  };
+export const createBattle = (defense: Defense, tools: Tools): Battle => ({
+  defense, tools, trace: 0,
+  access: Object.fromEntries(HOST_IDS.map((h) => [h, 0])) as Record<HostId, number>,
+  scanned: [], diagnosed: [], creds: [], taken: [], encrypted: [],
+  zerodays: tools.exploit >= 3 ? 2 : 1, wipes: 2, count: 0,
+});
+
+export const exists = (d: Defense, h: HostId) => h !== 'decoy' || d.controls.honeypot > 0;
+const patchOf = (d: Defense, h: HostId) => (h === 'decoy' ? 0 : d.patch[h]);
+const passwordOf = (d: Defense, h: HostId) => (h === 'decoy' ? 0 : d.password[h]);
+const mfaOn = (d: Defense, h: HostId) => d.controls.mfa >= ({ vpn: 1, admin: 2, file: 3, db: 3 } as Partial<Record<HostId, number>>)[h]!;
+
+/** ファイアウォールで塞がれた経路は通れない */
+function linked(d: Defense, from: HostId, to: HostId): boolean {
+  if (from === 'pc' && to === 'admin' && d.controls.firewall >= 2) return false;
+  if (from === 'file' && to === 'db' && d.controls.firewall >= 3) return false;
+  return LINKS[from].includes(to) && exists(d, to);
 }
 
-function spawn(b: Battle, type: UnitId, x: number, y: number, copy = false): void {
-  const lv = b.levels[type];
-  const hp = level(UNITS[type].hp, lv);
-  b.units.push({ id: b.nextId++, type, level: lv, x, y, hp, max: hp, target: -1, path: [], seen: -1, revealedUntil: 0, copy });
-  b.effects.push({ kind: 'spawn', x, y });
-}
+export const reachable = (b: Battle, h: HostId): boolean =>
+  exists(b.defense, h) && (INTERNET_FACING.includes(h) || b.access[h] > 0 || HOST_IDS.some((from) => b.access[from] > 0 && linked(b.defense, from, h)));
 
-const near = (ax: number, ay: number, bx: number, by: number, range: number) => (ax - bx) ** 2 + (ay - by) ** 2 <= range * range;
+export const isOver = (b: Battle): boolean => b.trace >= LIMIT || b.count >= MAX_ACTIONS;
 
-/** 操作を適用する。できないときは理由を返す */
-export function act(b: Battle, action: Action): string {
-  if (!inGrid(action.x, action.y)) return '盤の外です。';
-  if ('unit' in action) {
-    if (!UNIT_IDS.includes(action.unit)) return 'その攻撃手段はありません。';
-    if (!isEdge(action.x, action.y)) return '送り込めるのは、外周（インターネット側）のマスだけです。';
-    if (b.army[action.unit] <= 0) return 'もう残っていません。';
-    b.army[action.unit]--;
-    spawn(b, action.unit, action.x, action.y);
-    return '';
+/** その操作が今できないなら、理由を返す */
+export function blocked(b: Battle, { type, host }: Action): string {
+  if (isOver(b)) return b.trace >= LIMIT ? '接続を切られました。' : 'これ以上は操作できません。';
+  if (!exists(b.defense, host)) return 'その機器は見つかりません。';
+  const access = b.access[host];
+  if (type === 'phish') return host !== 'pc' ? '偽メールの宛先は社員PCです。' : access ? 'すでに侵入しています。' : '';
+  if (type === 'clearlog') return !access ? '侵入した機器でだけ消せます。' : !b.wipes ? 'もう消せるログがありません。' : '';
+  if (!reachable(b, host)) return 'まだ届きません。手前の機器を乗っ取ってください。';
+  if (type === 'scan') return b.scanned.includes(host) ? 'スキャン済みです。' : '';
+  if (!b.scanned.includes(host) && !access) return '先にポートスキャンしてください。';
+  switch (type) {
+    case 'vuln': return b.diagnosed.includes(host) ? '診断済みです。' : '';
+    case 'exploit':
+    case 'crack': return access ? 'すでに侵入しています。' : '';
+    case 'sqli': return host !== 'web' ? 'SQLインジェクションはWebサーバーが対象です。' : b.taken.includes('sqli') || b.taken.includes('db') ? 'もう抜ける情報はありません。' : '';
+    case 'zeroday': return !b.zerodays ? 'ゼロデイは使い切りました。' : access === 2 ? 'すでに管理者です。' : '';
+    case 'privesc': return access === 0 ? '先に侵入してください。' : access === 2 ? 'すでに管理者です。' : '';
+    case 'login': return access === 2 ? 'すでに管理者です。' : !b.creds.includes(host) ? 'この機器の認証情報を持っていません。' : '';
+    case 'creds': return access < 2 ? '管理者権限が必要です。' : CREDENTIALS[host].every((h) => b.creds.includes(h)) ? 'ここには新しい認証情報はありません。' : '';
+    case 'exfil': return host !== 'file' && host !== 'db' ? '持ち出せるのはファイルサーバーとデータベースです。' : access < 2 ? '管理者権限が必要です。' : b.taken.includes(host) ? '持ち出し済みです。' : '';
+    case 'encrypt': return access < 2 ? '管理者権限が必要です。' : b.encrypted.includes(host) ? '暗号化済みです。' : '';
+    default: return '';
   }
-  if (!(action.ability in ABILITIES) || b.abilities[action.ability] <= 0) return 'もう使いました。';
-  b.abilities[action.ability]--;
-  b.effects.push({ kind: action.ability, x: action.x, y: action.y });
-  b.structures.forEach((s) => {
-    if (s.hp <= 0 || s.type === 'sandbox' || !near(s.x, s.y, action.x, action.y, ABILITY_RADIUS)) return;
-    if (action.ability === 'zeroday') s.offUntil = b.tick + ZERODAY_TICKS;
-    else damage(b, s, BACKDOOR_DAMAGE);
-  });
-  return '';
 }
 
-function damage(b: Battle, s: Structure, amount: number): boolean {
-  if (s.hp <= 0) return false;
-  s.hp = Math.max(0, s.hp - amount);
-  if (s.hp > 0) return false;
-  b.version++;
-  b.effects.push({ kind: 'boom', x: s.x, y: s.y });
-  return true;
+/** 守りに止められずに成功するか(blocked を通った操作が対象) */
+export function succeeds(b: Battle, { type, host }: Action): boolean {
+  const d = b.defense;
+  switch (type) {
+    case 'exploit': return b.tools.exploit > patchOf(d, host);
+    case 'crack': return b.tools.crack > passwordOf(d, host) && !mfaOn(d, host) && !(d.controls.firewall >= 1 && (host === 'web' || host === 'mail'));
+    case 'phish': return b.tools.phish > d.controls.mailfilter;
+    case 'sqli': return b.tools.sqli > d.controls.waf;
+    case 'privesc': return b.tools.privesc > d.controls.edr;
+    case 'login': return !mfaOn(d, host);
+    default: return true;
+  }
 }
 
-const standing = (b: Battle) => b.structures.filter((s) => s.hp > 0 && s.type !== 'sandbox');
-const wallAt = (b: Battle, x: number, y: number) => b.structures.find((s) => s.hp > 0 && s.type === 'firewall' && s.x === x && s.y === y);
-
-/** 狙いの好みに合う設備。なければ何でも */
-function candidates(b: Battle, type: UnitId): Structure[] {
-  const all = standing(b).filter((s) => s.type !== 'firewall');
-  const want = UNITS[type].target;
-  const match = all.filter((s) => (want === 'defense' ? DEFENSES.includes(s.type)
-    : want === 'vault' ? s.type === 'vault' || s.type === 'honeypot'
-      : want === 'core' ? s.type === 'core' : true));
-  return match.length ? match : all;
+export function noiseOf(b: Battle, action: Action): number {
+  const { ids, edr, dlp } = b.defense.controls;
+  const watch = action.type === 'exfil' ? 1 + 0.25 * ids + 0.35 * dlp : 1 + 0.25 * (NETWORK.includes(action.type) ? ids : edr);
+  const hide = 1 - 0.15 * (b.tools.stealth - 1);
+  return Math.round(ACTIONS[action.type].noise * watch * hide * (succeeds(b, action) ? 1 : 1.6));
 }
 
-/** 壁は「壊すのにかかる時間」を足した距離として、いちばん早い道を選ぶ */
-function findPath(b: Battle, u: Unit): void {
-  const spec = UNITS[u.type];
-  const targets = candidates(b, u.type);
-  const start = Math.round(u.y) * GRID + Math.round(u.x);
-  const cost = new Array<number>(GRID * GRID).fill(Infinity);
-  const from = new Array<number>(GRID * GRID).fill(-1);
-  const done = new Array<boolean>(GRID * GRID).fill(false);
-  const solid = new Map(standing(b).map((s) => [s.y * GRID + s.x, s]));
-  cost[start] = 0;
-  u.target = -1;
-  u.path = [];
-  u.seen = b.version;
-  for (;;) {
-    let cell = -1;
-    for (let i = 0; i < cost.length; i++) if (!done[i] && cost[i] < Infinity && (cell < 0 || cost[i] < cost[cell])) cell = i;
-    if (cell < 0) return;
-    done[cell] = true;
-    const x = cell % GRID;
-    const y = (cell - x) / GRID;
-    const goal = targets.find((s) => near(x, y, s.x, s.y, Math.max(1, spec.range)));
-    if (goal) {
-      u.target = goal.id;
-      for (let i = cell; i !== start && i >= 0; i = from[i]) u.path.unshift(i);
-      return;
+export const commandText = ({ type, host }: Action) => `${type} ${host}`;
+
+/** 操作を1つ実行して、端末に出す行を返す */
+export function act(b: Battle, action: Action): { error: string; lines: Line[] } {
+  const error = blocked(b, action);
+  if (error) return { error, lines: [] };
+  const { type, host } = action;
+  const h = HOSTS[host];
+  const d = b.defense;
+  const ok = succeeds(b, action);
+  const noise = noiseOf(b, action);
+  const lines: Line[] = [{ kind: 'cmd', text: `$ ${commandText(action)}` }];
+  const say = (text: string, kind: Line['kind'] = 'info') => lines.push({ kind, text });
+  b.count++;
+  switch (type) {
+    case 'scan':
+      b.scanned.push(host);
+      say(`Scanning ${h.domain} (${h.ip}) ...`);
+      h.ports.forEach((p) => say(`${p.split('/')[0]}/tcp  open  ${p.split('/')[1]}`, 'ok'));
+      say(`OS推定: ${h.os}`);
+      break;
+    case 'vuln':
+      b.diagnosed.push(host);
+      say(`パッチ適用度 Lv${patchOf(d, host)} ／ パスワード強度 Lv${passwordOf(d, host)}${mfaOn(d, host) ? ' ／ 多要素認証あり' : ''}`, 'ok');
+      if (host === 'web') say(`WAF Lv${d.controls.waf}`, 'ok');
+      if (host === 'pc') say(`メール対策 Lv${d.controls.mailfilter}`, 'ok');
+      say(`端末監視 Lv${d.controls.edr} ／ 侵入検知 Lv${d.controls.ids}`, 'ok');
+      break;
+    case 'exploit':
+    case 'crack':
+      say(type === 'exploit' ? `[*] ${h.domain} の既知の脆弱性を検証中 ...` : `[*] ${h.domain} のパスワードを解析中 ...`);
+      if (ok) {
+        b.access[host] = 1;
+        say(`[+] シェルを取得しました (user@${h.domain})`, 'ok');
+      } else if (type === 'exploit') say('[-] 失敗: 修正パッチが適用されています', 'fail');
+      else say(mfaOn(d, host) ? '[-] 失敗: 多要素認証を要求されました' : d.controls.firewall >= 1 && (host === 'web' || host === 'mail') ? '[-] 失敗: ファイアウォールがSSHを遮断しています' : '[-] 失敗: パスワードが強すぎます', 'fail');
+      break;
+    case 'phish':
+      say('件名「【至急】経費精算システムの再ログインのお願い」を送信 ...');
+      if (ok) {
+        b.access.pc = 1;
+        if (!b.scanned.includes('pc')) b.scanned.push('pc');
+        say('[+] 社員が添付ファイルを開きました。社員PCに接続', 'ok');
+      } else say('[-] 失敗: メール対策に隔離され、情報システム部に通報されました', 'fail');
+      break;
+    case 'sqli':
+      say("POST /login  id=' OR 1=1 --");
+      if (ok) {
+        b.taken.push('sqli');
+        say('[+] 顧客テーブルの一部を取得しました', 'ok');
+      } else say('[-] 403 Forbidden: WAFに遮断されました', 'fail');
+      break;
+    case 'privesc':
+      if (ok) {
+        b.access[host] = 2;
+        say('[+] 管理者権限を取得しました', 'ok');
+      } else say('[-] 端末監視(EDR)が不審なプロセスを停止しました', 'fail');
+      break;
+    case 'zeroday':
+      b.zerodays--;
+      b.access[host] = 2;
+      if (!b.scanned.includes(host)) b.scanned.push(host);
+      say(`[+] 未公表の脆弱性で ${h.domain} の管理者権限を取得`, 'ok');
+      break;
+    case 'creds': {
+      const found = CREDENTIALS[host].filter((x) => !b.creds.includes(x));
+      b.creds.push(...found);
+      found.forEach((x) => say(`[+] 認証情報を発見: ${HOSTS[x].domain} の管理者`, 'ok'));
+      break;
     }
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = x + dx;
-      const ny = y + dy;
-      if (!inGrid(nx, ny)) continue;
-      const next = ny * GRID + nx;
-      const block = solid.get(next);
-      if (block && block.type !== 'firewall') continue;
-      const extra = block ? (block.hp / (level(spec.dps, u.level) * (u.type === 'ransom' ? 3 : 1))) * spec.speed : 0;
-      const total = cost[cell] + 1 + extra;
-      if (total < cost[next]) {
-        cost[next] = total;
-        from[next] = cell;
-      }
-    }
+    case 'login':
+      if (ok) {
+        b.access[host] = 2;
+        say(`[+] administrator@${h.domain} としてログイン`, 'ok');
+      } else say('[-] 失敗: 多要素認証を要求されました', 'fail');
+      break;
+    case 'exfil':
+      b.taken.push(host);
+      say(host === 'db' ? '[+] 顧客情報 48,210件を外部へ送信しました' : '[+] 社内文書 3.2GBを外部へ送信しました', 'ok');
+      break;
+    case 'encrypt':
+      b.encrypted.push(host);
+      say(d.controls.backup >= 3 ? `[!] ${h.domain} を暗号化 … 相手はバックアップから即復旧しました` : `[+] ${h.domain} を暗号化しました`, d.controls.backup >= 3 ? 'fail' : 'ok');
+      break;
+    case 'clearlog':
+      b.wipes--;
+      b.trace = Math.max(0, b.trace - 18);
+      say(`[+] ${h.domain} のログを消去(追跡度が下がりました)`, 'ok');
+      break;
   }
-}
-
-function moveUnit(b: Battle, u: Unit): void {
-  const spec = UNITS[u.type];
-  const dps = level(spec.dps, u.level);
-  if (u.seen !== b.version || !b.structures.some((s) => s.id === u.target && s.hp > 0)) findPath(b, u);
-  const target = b.structures.find((s) => s.id === u.target);
-  if (!target || target.hp <= 0) return;
-
-  if (near(u.x, u.y, target.x, target.y, Math.max(1.05, spec.range))) {
-    u.revealedUntil = b.tick + TICKS_PER_SECOND;
-    // 離れて撃つボットは、当てている間その防御を止める
-    if (u.type === 'ddos' && DEFENSES.includes(target.type)) target.offUntil = Math.max(target.offUntil, b.tick + 3);
-    if (b.tick % 3 === 0) b.effects.push({ kind: 'hit', x: u.x, y: u.y, tx: target.x, ty: target.y });
-    // ワームは設備を壊すと1体増える（増えた分は増えない）
-    if (damage(b, target, dps * DT) && u.type === 'worm' && !u.copy) spawn(b, 'worm', u.x, u.y, true);
-    return;
+  if (host === 'decoy' && type !== 'scan' && type !== 'vuln') {
+    b.trace += DECOY_ALARM[d.controls.honeypot];
+    say('!! これはおとりサーバーだった。監視チームが気づいた', 'alert');
   }
-  const next = u.path[0];
-  if (next === undefined) return;
-  const nx = next % GRID;
-  const ny = (next - nx) / GRID;
-  const wall = wallAt(b, nx, ny);
-  if (wall && near(u.x, u.y, nx, ny, 1.05)) {
-    u.revealedUntil = b.tick + TICKS_PER_SECOND;
-    if (b.tick % 3 === 0) b.effects.push({ kind: 'hit', x: u.x, y: u.y, tx: nx, ty: ny });
-    damage(b, wall, dps * (u.type === 'ransom' ? 3 : 1) * DT);
-    return;
-  }
-  const dx = nx - u.x;
-  const dy = ny - u.y;
-  const dist = Math.sqrt(dx * dx + dy * dy);
-  const stride = spec.speed * DT;
-  if (dist <= stride) {
-    u.x = nx;
-    u.y = ny;
-    u.path.shift();
-  } else {
-    u.x += (dx / dist) * stride;
-    u.y += (dy / dist) * stride;
-  }
+  b.trace = Math.min(LIMIT, b.trace + noise);
+  if (b.trace >= LIMIT) say('!! 追跡されました。接続が遮断されます', 'alert');
+  return { error: '', lines };
 }
 
-/** 侵入検知の範囲にいるか、攻撃中でなければ、スパイウェアは見えない */
-export function visible(b: Battle, u: Unit): boolean {
-  if (u.type !== 'spyware' || u.revealedUntil > b.tick) return true;
-  return b.structures.some((s) => s.type === 'ids' && s.hp > 0 && s.offUntil <= b.tick && near(s.x, s.y, u.x, u.y, BUILDINGS.ids.range ?? 0));
-}
-
-function defend(b: Battle, s: Structure): void {
-  const spec = BUILDINGS[s.type];
-  if (s.hp <= 0 || s.offUntil > b.tick || !spec.dps || !spec.range) return;
-  const inRange = b.units.filter((u) => u.hp > 0 && near(s.x, s.y, u.x, u.y, spec.range as number) && visible(b, u));
-  if (!inRange.length) return;
-  if (s.type === 'sandbox') {
-    inRange.forEach((u) => { u.hp -= level(spec.dps as number[], s.level); });
-    s.hp = 0;
-    b.effects.push({ kind: 'trap', x: s.x, y: s.y });
-    return;
-  }
-  const dps = level(spec.dps, s.level);
-  const hits = s.type === 'edr' ? inRange : [inRange.reduce((a, u) => ((u.x - s.x) ** 2 + (u.y - s.y) ** 2 < (a.x - s.x) ** 2 + (a.y - s.y) ** 2 ? u : a))];
-  hits.forEach((u) => {
-    u.hp -= dps * DT;
-    if (b.tick % 3 === 0) b.effects.push({ kind: 'shot', x: s.x, y: s.y, tx: u.x, ty: u.y });
-  });
-}
-
-/** 0.1秒進める */
-export function tick(b: Battle): void {
-  b.units.forEach((u) => moveUnit(b, u));
-  b.structures.forEach((s) => defend(b, s));
-  b.units.filter((u) => u.hp <= 0).forEach((u) => b.effects.push({ kind: 'boom', x: u.x, y: u.y }));
-  b.units = b.units.filter((u) => u.hp > 0);
-  b.tick++;
-}
-
-const counted = (s: Structure) => s.type !== 'firewall' && s.type !== 'sandbox';
-
-export interface Result {
-  /** 壊した割合（0〜100） */
-  percent: number;
-  stars: number;
-  /** 盗めた割合（0〜1）。データ庫と管理サーバーに与えた傷で決まる */
-  looted: number;
-}
+export interface Result { stars: number; percent: number; looted: number; trace: number; caught: boolean }
 
 export function resultOf(b: Battle): Result {
-  const all = b.structures.filter(counted);
-  const percent = all.length ? Math.floor((all.filter((s) => s.hp <= 0).length / all.length) * 100) : 0;
-  const core = b.structures.some((s) => s.type === 'core' && s.hp <= 0);
-  const stores = b.structures.filter((s) => s.type === 'vault' || s.type === 'core');
-  const max = stores.reduce((sum, s) => sum + s.max, 0);
+  const has = (x: string) => b.taken.includes(x);
+  const data = (has('file') ? SHARE.file : 0) + (has('db') ? SHARE.db : has('sqli') ? SHARE.sqli : 0);
+  const ransom = b.encrypted.length ? ((3 - b.defense.controls.backup) / 3) * 0.15 : 0;
+  const inside = data > 0 || (['pc', 'file', 'admin', 'db'] as const).some((h) => b.access[h] > 0);
+  const major = data >= 0.5;
   return {
-    percent,
-    stars: (percent >= 50 ? 1 : 0) + (core ? 1 : 0) + (percent === 100 ? 1 : 0),
-    looted: max ? stores.reduce((sum, s) => sum + (s.max - s.hp), 0) / max : 0,
+    stars: (inside ? 1 : 0) + (major ? 1 : 0) + (major && b.trace < 50 ? 1 : 0),
+    percent: Math.round(data * 100),
+    looted: Math.min(1, data + ransom),
+    trace: b.trace,
+    caught: b.trace >= LIMIT,
   };
 }
 
-/** 送り込む物も残りもなくなったか、全部壊したら終わり */
-export function isOver(b: Battle): boolean {
-  if (b.tick >= MAX_TICKS || resultOf(b).percent === 100) return true;
-  return !b.units.length && UNIT_IDS.every((id) => b.army[id] <= 0);
-}
-
-/** 記録された操作を最初から再生して、結果を出す */
-export function simulate(base: Building[], levels: UnitLevels, army: Army, actions: Action[]): Battle {
-  const b = createBattle(base, levels, army);
-  const last = actions.reduce((n, a) => Math.max(n, a.t), 0);
-  let next = 0;
-  while (!isOver(b)) {
-    while (next < actions.length && actions[next].t <= b.tick) act(b, actions[next++]);
-    // 途中でやめた場合は、残った攻撃が片付いた時点で終わり
-    if (!b.units.length && b.tick >= last) break;
-    b.effects = [];
-    tick(b);
-  }
+export function simulate(defense: Defense, tools: Tools, actions: Action[]): Battle {
+  const b = createBattle(defense, tools);
+  for (const a of actions) act(b, a);
   return b;
 }

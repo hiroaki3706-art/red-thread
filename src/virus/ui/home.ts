@@ -2,6 +2,7 @@
 import { WIN_DAMAGE } from '../heist/engine';
 import { RANKS, nextRank, rankName, rankOf } from '../heist/ranks';
 import { isMuted } from '../../audio';
+import { logo } from '../../fortress/ui/art';
 import { CODE_LENGTH, type MatchKind } from '../online/match';
 import type { Profile } from '../base/profile';
 import { btn, esc } from './html';
@@ -46,7 +47,7 @@ export function homeHtml(h: HomeInfo): string {
       ${card('maker', '', '🛠', 'ウイルス工房', '自分で考えた罠を作って配る')}
       ${card('base', '', '💻', 'マイPC', '自分のPCの守りを固める')}
       ${card('practice', '', '🎲', '練習問題', '何問でも。記録は残りません')}
-      <a class="card" href="../fortress/"><span class="card-icon">🏰</span><span class="card-title">ゼロデイ要塞（試作）</span><span class="card-text">守りを作って、他のPCに攻め込む。スマホ対応</span><span class="badge">NEW</span></a>
+      <a class="card" href="../fortress/"><span class="card-icon">${logo}</span><span class="card-title">ZERO DAY OPS（試作）</span><span class="card-text">自社を守り、相手をハッキングする対戦</span><span class="badge">NEW</span></a>
     </div>
     <div class="row center">${btn('mute', '', isMuted() ? '🔇 音：切' : '🔊 音：入')}</div>
   </div>`;

@@ -1,7 +1,8 @@
 // サーバーを保存先にする。結果はサーバーが計算し直すので、端末側の書き換えは効かない。
 import type { Backend } from './backend';
 
-const KEY = 'fortress-account';
+export const ACCOUNT_KEY = 'fortress-account';
+const KEY = ACCOUNT_KEY;
 
 interface Account { id: string; secret: string }
 

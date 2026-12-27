@@ -1,7 +1,7 @@
 // リーグと、公開ランキングで使う名前。
 export const LEAGUES = [
-  { icon: '🥉', name: 'ブロンズ', min: 0 }, { icon: '🥈', name: 'シルバー', min: 100 }, { icon: '🥇', name: 'ゴールド', min: 250 },
-  { icon: '💠', name: 'プラチナ', min: 450 }, { icon: '💎', name: 'ダイヤ', min: 700 }, { icon: '👑', name: 'マスター', min: 1000 },
+  { color: '#b87333', name: 'ブロンズ', min: 0 }, { color: '#c0c8d4', name: 'シルバー', min: 100 }, { color: '#f2c14e', name: 'ゴールド', min: 250 },
+  { color: '#5ad1c9', name: 'プラチナ', min: 450 }, { color: '#6cb6ff', name: 'ダイヤ', min: 700 }, { color: '#c99bff', name: 'マスター', min: 1000 },
 ] as const;
 
 export const leagueOf = (trophies: number) => [...LEAGUES].reverse().find((l) => trophies >= l.min) ?? LEAGUES[0];

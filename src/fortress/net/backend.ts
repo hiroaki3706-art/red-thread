@@ -1,17 +1,16 @@
 // 画面から見た「保存先」。端末内（local）でも、サーバー（remote）でも同じ形で使う。
-import type { Action, Army, Building, UnitLevels } from '../game/battle';
+import type { Action, Defense, Tools } from '../game/battle';
 import type { Command, Outcome, Player, Target } from '../game/rules';
 
-export interface Raid { id: string; target: Target; levels: UnitLevels; army: Army }
+export interface Raid { id: string; target: Target; tools: Tools }
 
 /** 自分の守りが攻撃された記録。守りと操作を残すので、そのまま再生できる */
 export interface DefenseRecord {
   id: string;
   at: number;
   attacker: string;
-  base: Building[];
-  levels: UnitLevels;
-  army: Army;
+  defense: Defense;
+  tools: Tools;
   actions: Action[];
   outcome: Outcome;
 }

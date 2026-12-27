@@ -1,67 +1,65 @@
-// 守りの設備と攻撃手段の一覧。数値はここだけで調整する。
-export const GRID = 9;
+// ネットワークの構成、守りの対策、攻撃ツールの一覧。
 export const MAX_LEVEL = 3;
 
-export type BuildingId = 'core' | 'vault' | 'firewall' | 'antivirus' | 'edr' | 'ids' | 'honeypot' | 'sandbox';
-export type UnitId = 'worm' | 'trojan' | 'spyware' | 'ransom' | 'ddos';
-export type AbilityId = 'zeroday' | 'backdoor';
+export const HOST_IDS = ['web', 'mail', 'vpn', 'pc', 'file', 'admin', 'db', 'decoy'] as const;
+export type HostId = (typeof HOST_IDS)[number];
+/** 守りを強化できる機器(おとりは対象外) */
+export const REAL_HOSTS = HOST_IDS.filter((h) => h !== 'decoy') as Exclude<HostId, 'decoy'>[];
+export type RealHost = (typeof REAL_HOSTS)[number];
 
-/** レベル1〜3の値 */
-export type Levels = [number, number, number];
-
-export interface BuildingSpec {
+export interface Host {
   name: string;
-  icon: string;
+  domain: string;
+  ip: string;
+  os: string;
+  ports: string[];
   role: string;
-  /** 現実ではどういうものか */
-  real: string;
-  hp: Levels;
-  /** PCレベル1〜3で置ける数 */
-  limit: Levels;
-  dps?: Levels;
-  range?: number;
-  cost: number;
 }
 
-export const BUILDINGS: Record<BuildingId, BuildingSpec> = {
-  core: { name: '管理サーバー', icon: '🖥', role: 'PCの心臓部。強化すると設備を増やせる', real: 'ここを乗っ取られると、ネットワーク全体を操られます。', hp: [910, 1300, 1820], limit: [1, 1, 1], cost: 600 },
-  vault: { name: 'データ庫', icon: '🗄', role: 'コインを守る。壊されると盗まれる', real: '顧客情報などを置くファイルサーバー。攻撃者の最終目的です。', hp: [415, 600, 805], limit: [1, 2, 3], cost: 150 },
-  firewall: { name: 'ファイアウォール', icon: '🧱', role: '通り道をふさぐ', real: '決めた通信だけを通す仕切り。重要な機器を分けて守ります。', hp: [585, 975, 1495], limit: [8, 12, 16], cost: 40 },
-  antivirus: { name: 'ウイルス対策', icon: '🛡', role: '範囲内の1体を攻撃する', real: '既知のマルウェアを見つけて止めるソフト。定義の更新が大切です。', hp: [365, 495, 650], limit: [2, 3, 4], dps: [70, 100, 140], range: 2.3, cost: 180 },
-  edr: { name: 'ふるまい検知', icon: '📡', role: '範囲内の全員を攻撃する', real: '怪しい動き方を監視して止める仕組み（EDR）。大量発生に強い。', hp: [340, 455, 600], limit: [0, 1, 2], dps: [25, 40, 55], range: 1.8, cost: 260 },
-  ids: { name: '侵入検知', icon: '👁', role: '隠れた攻撃を見えるようにする', real: '通信を監視して侵入の兆しを知らせる装置（IDS）。', hp: [285, 390, 520], limit: [1, 1, 2], range: 2.8, cost: 160 },
-  honeypot: { name: 'ハニーポット', icon: '🍯', role: '偽のデータ庫。攻撃を引きつける', real: 'わざと狙わせる囮のサーバー。手口の観察にも使われます。', hp: [650, 975, 1365], limit: [0, 1, 2], cost: 200 },
-  sandbox: { name: '隔離トラップ', icon: '🪤', role: '近づくと発動。相手からは見えない', real: '怪しいプログラムを隔離された場所で動かして封じ込めます。', hp: [1, 1, 1], limit: [1, 2, 3], dps: [220, 340, 500], range: 1.3, cost: 120 },
+export const HOSTS: Record<HostId, Host> = {
+  web: { name: 'Webサーバー', domain: 'www.corp.example', ip: '203.0.113.10', os: 'Linux', ports: ['22/ssh', '443/https'], role: '会社のホームページと会員向けアプリ。外から誰でも届く' },
+  mail: { name: 'メールサーバー', domain: 'mail.corp.example', ip: '203.0.113.25', os: 'Linux', ports: ['25/smtp', '993/imaps'], role: '社内外のメールを中継する。外から届く' },
+  vpn: { name: 'VPN装置', domain: 'vpn.corp.example', ip: '203.0.113.44', os: '専用OS', ports: ['443/sslvpn'], role: '在宅勤務の入口。突破されると社内に直接入れる' },
+  pc: { name: '社員PC', domain: 'ws-014.corp.local', ip: '10.0.1.14', os: 'Windows', ports: ['445/smb', '3389/rdp'], role: 'メールを開く人がいる。だまされやすい入口' },
+  file: { name: 'ファイルサーバー', domain: 'files.corp.local', ip: '10.0.2.8', os: 'Windows Server', ports: ['22/ssh', '445/smb'], role: '社内の書類を保管。持ち出されると情報漏えい' },
+  admin: { name: '管理者PC', domain: 'ws-admin.corp.local', ip: '10.0.3.2', os: 'Windows', ports: ['22/ssh', '3389/rdp'], role: '全体を管理する権限を持つ' },
+  db: { name: '顧客データベース', domain: 'db01.corp.local', ip: '10.0.4.5', os: 'Linux', ports: ['22/ssh', '5432/sql'], role: '一番守るべき顧客情報がある' },
+  decoy: { name: '旧バックアップ', domain: 'bak-old.corp.local', ip: '10.0.2.99', os: 'Windows Server 2008', ports: ['21/ftp', '445/smb', '3389/rdp'], role: '古いバックアップ置き場(?)' },
 };
 
-export interface UnitSpec {
-  name: string;
-  icon: string;
-  role: string;
-  real: string;
-  /** 編成に使う枠 */
-  size: number;
-  hp: Levels;
-  dps: Levels;
-  /** 1秒に進むマス */
-  speed: number;
-  range: number;
-  target: 'any' | 'defense' | 'vault' | 'core';
-}
-
-export const UNITS: Record<UnitId, UnitSpec> = {
-  worm: { name: 'ワーム', icon: '🪱', role: '安くて数が出せる。設備を壊すと増える', real: '自分で複製してネットワークに広がるマルウェアです。', size: 2, hp: [70, 100, 140], dps: [24, 32, 42], speed: 1.3, range: 0.2, target: 'any' },
-  trojan: { name: 'トロイの木馬', icon: '🐴', role: '打たれ強い。防御設備を先に狙う', real: '便利なソフトのふりをして入り込み、裏で悪さをします。', size: 6, hp: [460, 640, 860], dps: [34, 46, 60], speed: 0.8, range: 0.2, target: 'defense' },
-  spyware: { name: 'スパイウェア', icon: '🕵️', role: '対策に見つからず、データ庫へ一直線', real: '気づかれないように情報を集めて外へ送ります。', size: 4, hp: [100, 140, 190], dps: [42, 56, 74], speed: 1.6, range: 0.2, target: 'vault' },
-  ransom: { name: 'ランサムウェア', icon: '🔐', role: '管理サーバーを狙う。壁に3倍の威力', real: 'ファイルを暗号化して身代金を要求します。備えはバックアップ。', size: 8, hp: [320, 440, 600], dps: [80, 108, 145], speed: 0.7, range: 0.2, target: 'core' },
-  ddos: { name: 'DDoS ボット', icon: '🤖', role: '離れて撃つ。当てている防御を止める', real: '大量の通信を送りつけて、サービスを使えなくします。', size: 5, hp: [130, 180, 240], dps: [18, 25, 34], speed: 1, range: 2.6, target: 'defense' },
+export const INTERNET_FACING: HostId[] = ['web', 'mail', 'vpn'];
+/** 乗っ取った機器から、次に届く機器 */
+export const LINKS: Record<HostId, HostId[]> = {
+  web: ['file'], mail: ['pc'], vpn: ['pc'], pc: ['file', 'admin', 'decoy'], file: ['admin', 'db', 'decoy'], admin: ['db'], db: [], decoy: [],
+};
+/** その機器に保存されている、他の機器の管理者パスワード */
+export const CREDENTIALS: Record<HostId, HostId[]> = {
+  web: ['file'], mail: ['pc'], vpn: ['pc'], pc: ['file', 'admin'], file: ['db'], admin: ['db', 'file'], db: [], decoy: [],
 };
 
-export const ABILITIES: Record<AbilityId, { name: string; icon: string; role: string }> = {
-  zeroday: { name: 'ゼロデイ攻撃', icon: '⚡', role: '狙った周りの防御を6秒止める' },
-  backdoor: { name: 'バックドア', icon: '🚪', role: '狙った周りの壁と設備に大ダメージ' },
+export const CONTROL_IDS = ['firewall', 'ids', 'edr', 'waf', 'mailfilter', 'mfa', 'dlp', 'backup', 'honeypot'] as const;
+export type ControlId = (typeof CONTROL_IDS)[number];
+
+export const CONTROLS: Record<ControlId, { name: string; role: string; levels: [string, string, string] }> = {
+  firewall: { name: 'ファイアウォール', role: '通ってはいけない通信を止める', levels: ['外からのSSHを遮断', '社員PC→管理者PCの通信を遮断', 'ファイルサーバー→DBの通信を遮断'] },
+  ids: { name: '侵入検知(IDS)', role: '通信の異常を見つけて追跡を早める', levels: ['追跡の速さ +25%', '追跡の速さ +50%', '追跡の速さ +75%'] },
+  edr: { name: '端末監視(EDR)', role: '権限昇格を防ぎ、端末内の操作を見張る', levels: ['権限昇格Lv1を防ぐ', '権限昇格Lv2を防ぐ', '権限昇格Lv3を防ぐ'] },
+  waf: { name: 'Webアプリ防御(WAF)', role: 'SQLインジェクションを止める', levels: ['SQLi Lv1を防ぐ', 'SQLi Lv2を防ぐ', 'SQLi Lv3を防ぐ'] },
+  mailfilter: { name: 'メール対策・訓練', role: '偽メールを見抜く', levels: ['フィッシングLv1を防ぐ', 'フィッシングLv2を防ぐ', 'フィッシングLv3を防ぐ'] },
+  mfa: { name: '多要素認証', role: 'パスワードを知られても入れなくする', levels: ['VPNに適用', '管理者PCにも適用', 'ファイルサーバーとDBにも適用'] },
+  dlp: { name: '情報持ち出し監視(DLP)', role: '大量の送信を見つける', levels: ['持ち出しが目立つ', 'さらに目立つ', '非常に目立つ'] },
+  backup: { name: 'バックアップ', role: '暗号化されても復旧できる', levels: ['被害を1/3軽減', '被害を2/3軽減', '暗号化の被害なし'] },
+  honeypot: { name: 'おとりサーバー', role: '偽の宝物に触れた攻撃者をあぶり出す', levels: ['触れると追跡 +20', '触れると追跡 +35', '触れると追跡 +50'] },
 };
 
-export const BUILDING_IDS = Object.keys(BUILDINGS) as BuildingId[];
-export const UNIT_IDS = Object.keys(UNITS) as UnitId[];
-export const DEFENSES: BuildingId[] = ['antivirus', 'edr', 'ids'];
+export const TOOL_IDS = ['exploit', 'crack', 'phish', 'sqli', 'privesc', 'stealth'] as const;
+export type ToolId = (typeof TOOL_IDS)[number];
+
+export const TOOLS: Record<ToolId, { name: string; role: string }> = {
+  exploit: { name: '脆弱性攻撃キット', role: 'Lvより低いパッチの機器に侵入できる。Lv3でゼロデイが2回' },
+  crack: { name: 'パスワード解析', role: 'Lvより低い強度のパスワードを破れる' },
+  phish: { name: '偽メール作成', role: 'Lvより低いメール対策をすり抜ける' },
+  sqli: { name: 'SQLインジェクション', role: 'Lvより低いWAFを越えて、Webからデータを抜く' },
+  privesc: { name: '権限昇格ツール', role: 'Lvより低いEDRをかいくぐって管理者になる' },
+  stealth: { name: '匿名化・隠ぺい', role: '追跡されにくくなる(Lvごとに -15%)' },
+};

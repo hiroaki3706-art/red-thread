@@ -1,16 +1,15 @@
 // プレイヤーの持ち物と、できる操作。端末内でもサーバーでも同じ決まりを使う。
-import { MAX_TICKS, inGrid, isEdge, type Action, type Army, type Building, type Result, type UnitLevels } from './battle';
-import { ABILITIES, BUILDINGS, BUILDING_IDS, MAX_LEVEL, UNITS, UNIT_IDS, type BuildingId, type UnitId } from './content';
+import { ACTION_IDS, MAX_ACTIONS, type Action, type Defense, type Result, type Tools } from './battle';
+import { CONTROL_IDS, HOST_IDS, MAX_LEVEL, REAL_HOSTS, TOOL_IDS, type ControlId, type RealHost, type ToolId } from './content';
+import { makeName } from './league';
 
 export interface Player {
   id: string;
   name: string;
   trophies: number;
   coins: number;
-  base: Building[];
-  levels: UnitLevels;
-  army: Army;
-  nextId: number;
+  defense: Defense;
+  tools: Tools;
   /** 稼働収益を最後に受け取った時刻 */
   collectedAt: number;
   /** この時刻まで、他の人から攻撃されない */
@@ -18,101 +17,68 @@ export interface Player {
 }
 
 export type Command =
-  | { type: 'build'; building: BuildingId; x: number; y: number }
-  | { type: 'upgrade'; id: number }
-  | { type: 'move'; id: number; x: number; y: number }
-  | { type: 'research'; unit: UnitId }
-  | { type: 'army'; unit: UnitId; delta: 1 | -1 }
-  | { type: 'collect' };
+  | { type: 'harden'; host: RealHost; stat: 'patch' | 'password' }
+  | { type: 'control'; control: ControlId }
+  | { type: 'tool'; tool: ToolId }
+  | { type: 'collect' }
+  | { type: 'rename' };
 
 const HOUR = 3_600_000;
 const INCOME_PER_HOUR = 40;
 const INCOME_CAP_HOURS = 12;
 const SHIELD_HOURS = 6;
-const MAX_ACTIONS = 80;
-const RESEARCH_COSTS = [250, 600];
+const DEFENSE_COSTS = [120, 300, 700];
+const TOOL_COSTS = [250, 600];
 
-export const coreLevel = (base: Building[]): number => base.find((b) => b.type === 'core')?.level ?? 1;
-export const capacity = (base: Building[]): number => 10 + coreLevel(base) * 6;
-export const armySize = (army: Army): number => UNIT_IDS.reduce((sum, id) => sum + army[id] * UNITS[id].size, 0);
-export const countOf = (base: Building[], type: BuildingId): number => base.filter((b) => b.type === type).length;
-export const limitOf = (base: Building[], type: BuildingId): number => BUILDINGS[type].limit[coreLevel(base) - 1];
-export const upgradeCost = (b: Building): number | null => (b.level >= MAX_LEVEL ? null : BUILDINGS[b.type].cost * (b.level === 1 ? 2 : 5));
-export const researchCost = (lv: number): number | null => (lv >= MAX_LEVEL ? null : RESEARCH_COSTS[lv - 1]);
+export const defenseCost = (level: number): number | null => (level >= MAX_LEVEL ? null : DEFENSE_COSTS[level]);
+export const toolCost = (level: number): number | null => (level >= MAX_LEVEL ? null : TOOL_COSTS[level - 1]);
+/** 守りに積んだレベルの合計 */
+export const points = (d: Defense): number =>
+  REAL_HOSTS.reduce((n, h) => n + d.patch[h] + d.password[h], 0) + CONTROL_IDS.reduce((n, c) => n + d.controls[c], 0);
 export const income = (p: Player, now: number): number =>
-  Math.floor(Math.min(INCOME_CAP_HOURS, Math.max(0, now - p.collectedAt) / HOUR) * INCOME_PER_HOUR * coreLevel(p.base));
+  Math.floor(Math.min(INCOME_CAP_HOURS, Math.max(0, now - p.collectedAt) / HOUR) * INCOME_PER_HOUR * (1 + points(p.defense) / 12));
 
-/** 最初の守り。中央に管理サーバー、となりにデータ庫 */
-function starterBase(): Building[] {
-  const list: [BuildingId, number, number][] = [
-    ['core', 4, 4], ['vault', 4, 3], ['antivirus', 3, 4], ['antivirus', 5, 4], ['ids', 5, 5], ['sandbox', 4, 6],
-    ['firewall', 3, 3], ['firewall', 5, 3], ['firewall', 3, 5], ['firewall', 4, 2],
-  ];
-  return list.map(([type, x, y], i) => ({ id: i + 1, type, level: 1, x, y }));
-}
+export const emptyDefense = (): Defense => ({
+  patch: Object.fromEntries(REAL_HOSTS.map((h) => [h, 0])) as Record<RealHost, number>,
+  password: Object.fromEntries(REAL_HOSTS.map((h) => [h, 0])) as Record<RealHost, number>,
+  controls: Object.fromEntries(CONTROL_IDS.map((c) => [c, 0])) as Record<ControlId, number>,
+});
 
 export function newPlayer(id: string, name: string, now: number): Player {
+  const defense = emptyDefense();
+  defense.patch.web = 1;
+  defense.password.admin = 1;
+  defense.password.db = 1;
   return {
-    id, name, trophies: 0, coins: 500, base: starterBase(), nextId: 20,
-    levels: { worm: 1, trojan: 1, spyware: 1, ransom: 1, ddos: 1 },
-    army: { worm: 3, trojan: 1, spyware: 1, ransom: 0, ddos: 0 },
+    id, name, trophies: 0, coins: 500, defense,
+    tools: Object.fromEntries(TOOL_IDS.map((t) => [t, 1])) as Tools,
     collectedAt: now, shieldUntil: 0,
   };
 }
 
-/** 設備を置けるのは内側のマスで、何もない所だけ */
-export const isFree = (base: Building[], x: number, y: number, self = -1): boolean =>
-  inGrid(x, y) && !isEdge(x, y) && !base.some((b) => b.id !== self && b.x === x && b.y === y);
-
 export function apply(player: Player, command: Command, now: number): { player: Player; error: string } {
   const p: Player = structuredClone(player);
   const no = (error: string) => ({ player, error });
-  const pay = (cost: number) => {
-    if (p.coins < cost) return false;
+  const buy = (cost: number | null, raise: () => void) => {
+    if (cost === null) return 'これ以上は強化できません。';
+    if (p.coins < cost) return 'コインが足りません。攻撃や稼働収益で集めましょう。';
     p.coins -= cost;
-    return true;
+    raise();
+    return '';
   };
+  let error = '';
   switch (command.type) {
-    case 'build': {
-      const spec = BUILDINGS[command.building];
-      if (!spec) return no('その設備はありません。');
-      if (countOf(p.base, command.building) >= limitOf(p.base, command.building)) return no('これ以上は置けません。管理サーバーを強化すると増やせます。');
-      if (!isFree(p.base, command.x, command.y)) return no('そこには置けません。内側の空いたマスを選んでください。');
-      if (!pay(spec.cost)) return no('コインが足りません。攻撃や稼働収益で集めましょう。');
-      p.base.push({ id: p.nextId++, type: command.building, level: 1, x: command.x, y: command.y });
+    case 'harden': {
+      const { host, stat } = command;
+      error = buy(defenseCost(p.defense[stat][host]), () => p.defense[stat][host]++);
       break;
     }
-    case 'upgrade': {
-      const b = p.base.find((s) => s.id === command.id);
-      const cost = b && upgradeCost(b);
-      if (!b || cost === null || cost === undefined) return no('これ以上は強化できません。');
-      if (b.type !== 'core' && b.level >= coreLevel(p.base)) return no('先に管理サーバーを強化してください。');
-      if (!pay(cost)) return no('コインが足りません。');
-      b.level++;
+    case 'control':
+      error = buy(defenseCost(p.defense.controls[command.control]), () => p.defense.controls[command.control]++);
       break;
-    }
-    case 'move': {
-      const b = p.base.find((s) => s.id === command.id);
-      if (!b || !isFree(p.base, command.x, command.y, command.id)) return no('そこには動かせません。');
-      b.x = command.x;
-      b.y = command.y;
+    case 'tool':
+      error = buy(toolCost(p.tools[command.tool]), () => p.tools[command.tool]++);
       break;
-    }
-    case 'research': {
-      const cost = UNIT_IDS.includes(command.unit) ? researchCost(p.levels[command.unit]) : null;
-      if (cost === null) return no('これ以上は強化できません。');
-      if (p.levels[command.unit] >= coreLevel(p.base) + 1) return no('先に管理サーバーを強化してください。');
-      if (!pay(cost)) return no('コインが足りません。');
-      p.levels[command.unit]++;
-      break;
-    }
-    case 'army': {
-      if (!UNIT_IDS.includes(command.unit) || (command.delta !== 1 && command.delta !== -1)) return no('編成できません。');
-      p.army[command.unit] += command.delta;
-      if (p.army[command.unit] < 0) return no('0より少なくはできません。');
-      if (armySize(p.army) > capacity(p.base)) return no('編成の枠がいっぱいです。');
-      break;
-    }
     case 'collect': {
       const gain = income(p, now);
       if (!gain) return no('まだ受け取れる収益がありません。');
@@ -120,18 +86,21 @@ export function apply(player: Player, command: Command, now: number): { player: 
       p.collectedAt = now;
       break;
     }
+    case 'rename':
+      p.name = makeName(Math.random);
+      break;
     default: return no('その操作はできません。');
   }
-  return { player: p, error: '' };
+  return error ? no(error) : { player: p, error: '' };
 }
 
-/** 狙える相手の見えるところ */
-export interface Target { id: string; name: string; trophies: number; base: Building[]; loot: number; cpu: boolean }
+/** 狙える相手 */
+export interface Target { id: string; name: string; trophies: number; defense: Defense; loot: number; cpu: boolean }
 
 /** 盗まれるのは持ちコインの2割まで。初心者からも少しは取れるようにする */
-export const lootOf = (p: Player): number => Math.min(2000, Math.floor(p.coins * 0.2) + coreLevel(p.base) * 80);
+export const lootOf = (p: Player): number => Math.min(2000, Math.floor(p.coins * 0.2) + 150 + points(p.defense) * 15);
 
-export const targetOf = (p: Player, cpu = false): Target => ({ id: p.id, name: p.name, trophies: p.trophies, base: p.base, loot: lootOf(p), cpu });
+export const targetOf = (p: Player, cpu = false): Target => ({ id: p.id, name: p.name, trophies: p.trophies, defense: p.defense, loot: lootOf(p), cpu });
 
 export interface Outcome { result: Result; coins: number; trophies: number }
 
@@ -154,31 +123,21 @@ export function settleDefender(p: Player, o: Outcome, now: number): Player {
   };
 }
 
+const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+const oneOf = (list: readonly string[], v: unknown) => typeof v === 'string' && list.includes(v);
+
 /** 通信で届いた操作の列を、形を確かめてから使う */
-export function isActions(value: unknown): value is Action[] {
-  if (!Array.isArray(value) || value.length > MAX_ACTIONS) return false;
-  let last = 0;
-  return value.every((a: unknown) => {
-    if (typeof a !== 'object' || a === null) return false;
-    const v = a as Record<string, unknown>;
-    const ordered = Number.isInteger(v.t) && (v.t as number) >= last && (v.t as number) <= MAX_TICKS;
-    if (ordered) last = v.t as number;
-    const what = 'unit' in v ? UNIT_IDS.includes(v.unit as UnitId) : typeof v.ability === 'string' && v.ability in ABILITIES;
-    return ordered && what && Number.isInteger(v.x) && Number.isInteger(v.y);
-  });
-}
+export const isActions = (value: unknown): value is Action[] =>
+  Array.isArray(value) && value.length <= MAX_ACTIONS && value.every((a) => object(a) && oneOf(ACTION_IDS, a.type) && oneOf(HOST_IDS, a.host));
 
 export function isCommand(value: unknown): value is Command {
-  if (typeof value !== 'object' || value === null) return false;
-  const c = value as Record<string, unknown>;
-  const int = (v: unknown) => Number.isInteger(v);
-  switch (c.type) {
-    case 'build': return BUILDING_IDS.includes(c.building as BuildingId) && int(c.x) && int(c.y);
-    case 'upgrade': return int(c.id);
-    case 'move': return int(c.id) && int(c.x) && int(c.y);
-    case 'research': return UNIT_IDS.includes(c.unit as UnitId);
-    case 'army': return UNIT_IDS.includes(c.unit as UnitId) && (c.delta === 1 || c.delta === -1);
-    case 'collect': return true;
+  if (!object(value)) return false;
+  switch (value.type) {
+    case 'harden': return oneOf(REAL_HOSTS, value.host) && (value.stat === 'patch' || value.stat === 'password');
+    case 'control': return oneOf(CONTROL_IDS, value.control);
+    case 'tool': return oneOf(TOOL_IDS, value.tool);
+    case 'collect':
+    case 'rename': return true;
     default: return false;
   }
 }

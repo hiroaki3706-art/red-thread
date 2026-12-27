@@ -26,7 +26,7 @@ async function call(who: string, path: string, body?: unknown) {
   }), env);
   return { status: response.status, data: await response.json() as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
-const rush = Array.from({ length: 3 }, (_, i) => ({ t: i, unit: 'worm', x: 0, y: 4 }));
+const rush = [{ type: 'phish', host: 'pc' }];
 
 describe('online server', () => {
   it('matches two people, records the defense and ranks the attacker', async () => {
@@ -51,7 +51,6 @@ describe('online server', () => {
       const targets = (await call(user(2), '/targets')).data;
       return call(user(2), '/raid/start', { targetId: targets[0].id });
     };
-    await call(user(2), '/command', { type: 'army', unit: 'worm', delta: -1 });
     const first = (await start()).data;
     await start();
     const late = (await call(user(2), '/raid/finish', { raidId: first.id, actions: rush })).data;
@@ -63,13 +62,13 @@ describe('online server', () => {
     expect((await call(`Bearer ${'1'.padStart(24, '0')}.${'9'.repeat(48)}`, '/me')).status).toBe(401);
     expect((await call('', '/me')).status).toBe(401);
     expect((await call(user(1), '/raid/start', { targetId: 'nobody' })).status).toBe(404);
-    expect((await call(user(1), '/command', { type: 'army', unit: 'worm', delta: 999 })).status).toBe(400);
+    expect((await call(user(1), '/command', { type: 'control', control: 'magic' })).status).toBe(400);
     expect((await call(user(1), '/raid/finish', { raidId: 'x', actions: 'all' })).status).toBe(400);
   });
 
   it('spends coins on the server only', async () => {
-    const bought = (await call(user(1), '/command', { type: 'build', building: 'firewall', x: 1, y: 1 })).data;
+    const bought = (await call(user(1), '/command', { type: 'control', control: 'ids' })).data;
     expect(bought.error).toBe('');
-    expect((await call(user(1), '/me')).data.coins).toBe(460);
+    expect((await call(user(1), '/me')).data.coins).toBe(380);
   });
 });

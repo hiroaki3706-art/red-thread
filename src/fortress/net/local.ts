@@ -5,7 +5,8 @@ import { npcAttack, npcPlayer } from '../game/npc';
 import { apply, lootOf, newPlayer, outcomeOf, settleAttacker, settleDefender, targetOf, type Player, type Target } from '../game/rules';
 import type { Backend, DefenseRecord, Raid } from './backend';
 
-const KEY = 'fortress-save';
+export const SAVE_KEY = 'ops-save';
+const KEY = SAVE_KEY;
 const LOG_MAX = 10;
 /** この時間ごとに、CPUが1回攻めてくる */
 const RAID_EVERY = 45 * 60_000;
@@ -17,7 +18,7 @@ export function localBackend(storage: Pick<Storage, 'getItem' | 'setItem'>, now:
   const load = (): Save => {
     try {
       const value = JSON.parse(storage.getItem(KEY) ?? 'null') as Save | null;
-      return value?.player?.base ? value : fresh();
+      return value?.player?.defense ? value : fresh();
     } catch {
       return fresh();
     }
@@ -37,9 +38,9 @@ export function localBackend(storage: Pick<Storage, 'getItem' | 'setItem'>, now:
   const visitor = () => {
     if (now() - save.raidedAt < RAID_EVERY || now() < save.player.shieldUntil) return;
     const { player: foe, actions } = npcAttack(save.seed++, save.player);
-    const b = simulate(save.player.base, foe.levels, foe.army, actions);
+    const b = simulate(save.player.defense, foe.tools, actions);
     const outcome = outcomeOf(resultOf(b), lootOf(save.player), foe.trophies, save.player.trophies);
-    save.log = [{ id: `d${save.seed}`, at: now(), attacker: foe.name, base: save.player.base, levels: foe.levels, army: foe.army, actions, outcome }, ...save.log].slice(0, LOG_MAX);
+    save.log = [{ id: `d${save.seed}`, at: now(), attacker: foe.name, defense: save.player.defense, tools: foe.tools, actions, outcome }, ...save.log].slice(0, LOG_MAX);
     save.player = settleDefender(save.player, outcome, now());
     save.raidedAt = now();
   };
@@ -65,12 +66,12 @@ export function localBackend(storage: Pick<Storage, 'getItem' | 'setItem'>, now:
     startRaid: (targetId) => {
       const target = offered.find((t) => t.id === targetId);
       if (!target) return Promise.reject(new Error('相手が見つかりません。もう一度探してください。'));
-      pending = { id: `r${save.seed++}`, target, levels: { ...save.player.levels }, army: { ...save.player.army } };
+      pending = { id: `r${save.seed++}`, target, tools: { ...save.player.tools } };
       return Promise.resolve(pending);
     },
     finishRaid: (raidId, actions: Action[]) => {
       if (!pending || pending.id !== raidId) return Promise.reject(new Error('この攻撃は終了しています。'));
-      const b = simulate(pending.target.base, pending.levels, pending.army, actions);
+      const b = simulate(pending.target.defense, pending.tools, actions);
       const outcome = outcomeOf(resultOf(b), pending.target.loot, save.player.trophies, pending.target.trophies);
       save.player = settleAttacker(save.player, outcome);
       pending = null;

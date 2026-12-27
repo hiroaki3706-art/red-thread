@@ -94,10 +94,10 @@ async function findTargets(env: Env, me: Player, now: number): Promise<Target[]>
 /** 攻撃を1回だけ確定させる。同じ攻撃が二度届いても、二重には反映しない */
 async function settle(env: Env, raid: RaidRow, actions: Action[], now: number): Promise<Outcome> {
   const snap = JSON.parse(raid.snapshot) as Raid & { attackerName: string; trophies: number };
-  const battle = simulate(snap.target.base, snap.levels, snap.army, actions);
+  const battle = simulate(snap.target.defense, snap.tools, actions);
   const outcome = outcomeOf(resultOf(battle), snap.target.loot, snap.trophies, snap.target.trophies);
   const record: DefenseRecord = {
-    id: raid.id, at: now, attacker: snap.attackerName, base: snap.target.base, levels: snap.levels, army: snap.army, actions, outcome,
+    id: raid.id, at: now, attacker: snap.attackerName, defense: snap.target.defense, tools: snap.tools, actions, outcome,
   };
   const claim = await env.DB.prepare('UPDATE raids SET done = 1, outcome = ?, record = ? WHERE id = ? AND done = 0')
     .bind(JSON.stringify(outcome), raid.defender ? JSON.stringify(record) : null, raid.id).run();
@@ -122,11 +122,11 @@ async function startRaid(env: Env, row: Row, targetId: string, now: number): Pro
     const other = await findPlayer(env, offered.id);
     const player = other && (JSON.parse(other.data) as Player);
     if (!player || player.shieldUntil > now) throw new Failure(409, '相手は今、守られています。「別の相手」を押してください。');
-    target = { ...offered, base: player.base, loot: lootOf(player) };
+    target = { ...offered, defense: player.defense, loot: lootOf(player) };
   }
   const fresh = await findPlayer(env, row.id);
   const me = JSON.parse(fresh?.data ?? row.data) as Player;
-  const raid: Raid = { id: randomId(), target, levels: me.levels, army: me.army };
+  const raid: Raid = { id: randomId(), target, tools: me.tools };
   await env.DB.prepare('INSERT INTO raids (id, attacker, defender, created, snapshot) VALUES (?, ?, ?, ?, ?)')
     .bind(raid.id, row.id, target.cpu ? null : target.id, now, JSON.stringify({ ...raid, attackerName: me.name, trophies: me.trophies })).run();
   await env.DB.prepare('UPDATE players SET offers = ? WHERE id = ?').bind('[]', row.id).run();
