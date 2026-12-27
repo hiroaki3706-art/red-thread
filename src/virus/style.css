@@ -321,4 +321,5 @@ button.urgent, button.urgent:hover:not(:disabled) { background: #b3261e; border-
 }
 @media (prefers-reduced-motion: reduce) { .toast.new { animation: none; } }
 
-a.card { text-decoration: none; }
+a.card { text-decoration: none; background: #fbfbfd; border: 1px solid #cfd2d8; border-radius: 5px; }
+a.card:hover, a.card:focus-visible { background: #eef1f6; }
