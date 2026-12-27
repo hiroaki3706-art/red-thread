@@ -1,19 +1,8 @@
 import type { z } from 'zod';
 import { LlmError, resolveLlmConfig, type LlmConfig } from '@/lib/llm/providers';
+import { allowAiCall, allowAll, allowClient } from '@/lib/server/rateLimit';
 
-const WINDOW_MS = 60_000;
-const MAX_REQUESTS_PER_WINDOW = 30;
 const MAX_BODY_BYTES = 20_000;
-
-const hits = new Map<string, number[]>();
-
-/** 1台のサーバー内だけの簡易制限。APIキーの使い過ぎを防ぐ */
-function isRateLimited(key: string, now = Date.now()): boolean {
-  const recent = (hits.get(key) ?? []).filter((time) => now - time < WINDOW_MS);
-  recent.push(now);
-  hits.set(key, recent);
-  return recent.length > MAX_REQUESTS_PER_WINDOW;
-}
 
 const fail = (status: number, message: string) => Response.json({ error: message }, { status });
 
@@ -35,7 +24,7 @@ export async function handleLlmRequest<T>(
   run: (config: LlmConfig | null, body: T) => Promise<unknown>,
 ): Promise<Response> {
   const client = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'local';
-  if (isRateLimited(client)) return fail(429, '送信が多すぎます。1分ほど待ってから、もう一度送ってください。');
+  if (!allowClient(client) || !allowAll('all')) return fail(429, '送信が多すぎます。1分ほど待ってから、もう一度送ってください。');
 
   const text = await request.text();
   if (text.length > MAX_BODY_BYTES) return fail(413, '送る内容が大きすぎます。最初からやり直してください。');
@@ -54,7 +43,10 @@ export async function handleLlmRequest<T>(
   }
 
   try {
-    return Response.json(await run(resolveLlmConfig(process.env), parsed.data));
+    const config = resolveLlmConfig(process.env);
+    // お試しモードは料金がかからないので数えない
+    if (config && !allowAiCall('all')) return fail(429, '本日のAI判定の上限に達しました。時間をおいて、また遊びに来てください。');
+    return Response.json(await run(config, parsed.data));
   } catch (error) {
     console.error('[api] judge failed', error);
     const status = error instanceof LlmError ? error.status : undefined;

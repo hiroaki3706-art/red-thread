@@ -1,0 +1,29 @@
+name: Check iiwake
+
+on:
+  push:
+    paths: ['iiwake/**', '.github/workflows/iiwake.yml']
+  pull_request:
+    paths: ['iiwake/**', '.github/workflows/iiwake.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: iiwake
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: iiwake/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
