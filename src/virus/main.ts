@@ -3,13 +3,16 @@ import { sfx, toggleMute } from '../audio';
 import { deleteFile, initialState, kill, reboot, repair, setSuspended, toggleNetwork, toggleStartup, unlock } from './rules';
 import { ALL_STAGES, HARD_STAGES, STAGES } from './stages';
 import type { Result } from './types';
-import { firstOf, modeOf, pageHtml, type Mode, type Reached, type Tab, type View } from './views';
+import { generate } from './daily/generate';
+import { loadDaily, markCleared, saveDaily, today } from './daily/record';
+import { dailyText, share } from './share';
+import { firstOf, modeOf, pageHtml, type DailyInfo, type Reached, type Tab, type View } from './views';
 
-const SAVE_KEYS: Record<Mode, string> = { easy: 'virus-progress', hard: 'virus-progress-hard' };
+const SAVE_KEYS: Record<keyof Reached, string> = { easy: 'virus-progress', hard: 'virus-progress-hard' };
 const LAST_KEY = 'virus-last';
 /** 3章だった試作版の記録。遊んだ人は第4章まで選べるようにする */
 const OLD_SAVE_KEY = 'virus-stage';
-const COUNTS: Record<Mode, number> = { easy: STAGES.length, hard: HARD_STAGES.length };
+const COUNTS: Record<keyof Reached, number> = { easy: STAGES.length, hard: HARD_STAGES.length };
 
 const app = document.getElementById('app') as HTMLElement;
 
@@ -36,19 +39,50 @@ function savedReached(): Reached {
   return { easy: clampTo(easy, COUNTS.easy), hard: clampTo(read(SAVE_KEYS.hard), COUNTS.hard) };
 }
 
+const blankView = () => ({
+  tab: 'procs' as Tab, selected: null, showHidden: false, hintsShown: 0, marks: new Set<string>(),
+  message: '', voice: '', overlay: 'greeting' as const,
+});
+
 function freshView(index: number, reached: Reached): View {
   write(LAST_KEY, index);
+  const stage = ALL_STAGES[index];
+  return { ...blankView(), stage, daily: null, index, reached, state: initialState(stage) };
+}
+
+/** seed を渡すと練習問題、省くと本日の問題 */
+function dailyView(reached: Reached, seed?: number): View {
+  const day = today();
+  const practice = seed !== undefined;
+  const { stage, par } = generate(seed ?? day.seed, practice ? '練習問題' : `本日の感染 ${day.key}`);
+  const record = loadDaily(day.key);
+  const daily: DailyInfo = {
+    practice, par, number: day.number, streak: record.streak, cleared: record.cleared, fails: practice ? 0 : record.fails, shared: '',
+  };
+  return { ...blankView(), stage, daily, index: -1, reached, state: initialState(stage) };
+}
+
+/** 同じ問題を最初から。ヒントを見た回数は残す */
+function restart(): View {
   return {
-    index, reached, state: initialState(ALL_STAGES[index]), tab: 'procs', selected: null, showHidden: false,
-    hintsShown: 0, marks: new Set(), message: '', voice: '', overlay: 'greeting',
+    ...view, ...blankView(), overlay: null, hintsShown: view.daily ? view.hintsShown : 0,
+    state: initialState(view.stage),
   };
 }
 
-const reached = savedReached();
-let view = freshView(read(LAST_KEY) === null ? reached.easy : clampTo(read(LAST_KEY), ALL_STAGES.length), reached);
+function initialView(): View {
+  const reached = savedReached();
+  if (location.hash === '#daily') return dailyView(reached);
+  const last = read(LAST_KEY);
+  if (last === '-1') return dailyView(reached);
+  return freshView(last === null ? reached.easy : clampTo(last, ALL_STAGES.length), reached);
+}
+
+let view = initialView();
 
 function render(): void {
-  document.body.dataset.depth = modeOf(view.index) === 'hard' ? '3' : String(Math.floor(view.index / 2));
+  const mode = modeOf(view.index);
+  document.body.dataset.depth = mode === 'hard' ? '3' : mode === 'daily' ? '2' : String(Math.floor(view.index / 2));
   app.innerHTML = pageHtml(view);
 }
 
@@ -58,6 +92,41 @@ function glitch(): void {
   document.body.classList.add('glitch');
 }
 
+function countFail(): void {
+  if (!view.daily || view.daily.practice) return;
+  const record = loadDaily(today().key);
+  record.fails++;
+  saveDaily(record);
+  view.daily.fails = record.fails;
+}
+
+function recordClear(): void {
+  if (view.daily) {
+    if (view.daily.practice) return;
+    const record = markCleared(loadDaily(today().key));
+    saveDaily(record);
+    view.daily.streak = record.streak;
+    view.daily.cleared = true;
+    return;
+  }
+  const mode = modeOf(view.index) as keyof Reached;
+  view.reached[mode] = Math.max(view.reached[mode], Math.min(COUNTS[mode] - 1, view.index - firstOf(mode) + 1));
+  write(SAVE_KEYS[mode], view.reached[mode]);
+}
+
+function shareDaily(): void {
+  const { daily, state, hintsShown } = view;
+  if (!daily) return;
+  const text = dailyText({
+    number: daily.number, par: daily.par, fails: daily.fails, streak: daily.streak,
+    turns: state.turns, reboots: state.reboots, hints: hintsShown,
+  });
+  void share(text).then((message) => {
+    daily.shared = message;
+    render();
+  });
+}
+
 function apply(result: Result, sound: () => void = () => {}): void {
   view.state = result.state;
   view.message = result.message;
@@ -65,25 +134,24 @@ function apply(result: Result, sound: () => void = () => {}): void {
   if (result.outcome === 'ok') sound();
   else if (result.outcome === 'refused') sfx.error();
   else if (result.outcome === 'revived') {
-    view.voice = ALL_STAGES[view.index].taunt;
+    view.voice = view.stage.taunt;
     sfx.error();
     sfx.whisper();
     glitch();
   } else if (result.outcome === 'destroyed') {
     view.overlay = 'destroyed';
+    countFail();
     sfx.bsod();
     glitch();
   } else {
     view.overlay = 'cleared';
-    const mode = modeOf(view.index);
-    view.reached[mode] = Math.max(view.reached[mode], Math.min(COUNTS[mode] - 1, view.index - firstOf(mode) + 1));
-    write(SAVE_KEYS[mode], view.reached[mode]);
+    recordClear();
     sfx.morning();
   }
 }
 
 function act(name: string, id: string): void {
-  const stage = ALL_STAGES[view.index];
+  const stage = view.stage;
   switch (name) {
     case 'tab': view.tab = id as Tab; return;
     case 'open': view.selected = id; return;
@@ -105,7 +173,14 @@ function act(name: string, id: string): void {
       view.overlay = null;
       sfx.whisper();
       return;
-    case 'restart': view = { ...freshView(view.index, view.reached), overlay: null }; return;
+    case 'restart': view = restart(); return;
+    case 'daily':
+      view = dailyView(view.reached);
+      write(LAST_KEY, -1);
+      return;
+    case 'practice': view = dailyView(view.reached, Math.floor(Math.random() * 1_000_000_000)); return;
+    case 'share': return shareDaily();
+    case 'close': view.overlay = null; return;
     case 'jump': view = freshView(Number(id), view.reached); return;
   }
 }
@@ -116,12 +191,12 @@ app.addEventListener('click', (ev) => {
   act(el.dataset.act, el.dataset.id ?? '');
   render();
   if (el.dataset.act === 'open') document.querySelector('aside')?.scrollIntoView({ block: 'nearest' });
-  if (el.dataset.act === 'jump') window.scrollTo(0, 0);
+  if (['jump', 'daily', 'practice'].includes(el.dataset.act)) window.scrollTo(0, 0);
 });
 
 /** 一覧に出ないプロセスは PID を指定して操作する */
 function operatePid(pid: number, op: string): void {
-  const stage = ALL_STAGES[view.index];
+  const stage = view.stage;
   const proc = stage.procs.find((p) => p.pid === pid);
   if (!proc || view.state.procs[proc.id] === 'stopped') {
     view.message = 'その PID のプロセスはありません';
@@ -142,7 +217,7 @@ app.addEventListener('submit', (ev) => {
     return;
   }
   const code = String(new FormData(form).get('code') ?? '');
-  apply(unlock(ALL_STAGES[view.index], view.state, form.dataset.unlock ?? '', code), sfx.shield);
+  apply(unlock(view.stage, view.state, form.dataset.unlock ?? '', code), sfx.shield);
   render();
 });
 

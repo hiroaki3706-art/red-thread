@@ -72,3 +72,6 @@ button.off { background: #ffd4d8; font-weight: 800; }
 .modes button.on { background: #fff; font-weight: 800; }
 .limit { display: inline-block; background: #b00020; font-weight: 900; padding: 4px 12px; margin: 0 0 10px; }
 .pidop { margin-top: 12px; align-items: center; }
+.daily-head { color: #fff; font-weight: 800; align-self: center; }
+.row.center { justify-content: center; }
+.score { font-size: 15px; }
