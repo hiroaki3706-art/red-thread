@@ -1,5 +1,7 @@
 # 対人戦サーバーの公開手順
 
+公開中: https://zeroday-fortress.hiroaki3706.workers.dev (GitHub の Actions 変数 `FORTRESS_API` で接続)。コードを直した時は `npx wrangler@4 deploy`。CPU戦に戻す時は変数を消して再デプロイします。
+
 全国ランキングと自動マッチングは、このサーバーを公開すると使えるようになります(Cloudflare の無料枠で動きます。無料枠を超える設定はしていません)。
 
 1. https://dash.cloudflare.com でアカウントを作る
