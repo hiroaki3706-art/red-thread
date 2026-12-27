@@ -209,3 +209,109 @@ body[data-screen="game"] #app:has(.desktop) { max-width: 1180px; }
   .jumps { display: flex; gap: 4px; overflow-x: auto; margin-top: 4px; }
   .jumps button { flex: none; padding: 6px 10px; }
 }
+
+/* ---- 今どきのOSの見た目（Win95風の枠と走査線は使わない） ---- */
+body { font-family: "Segoe UI", system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; color: #1b1b1f; background: radial-gradient(120% 90% at 70% 0%, #1d3a6b 0%, #0b1730 55%, #070b16 100%) fixed; }
+body[data-depth="1"] { background: radial-gradient(120% 90% at 70% 0%, #14505a 0%, #0a1e26 60%, #060b10 100%) fixed; }
+body[data-depth="2"] { background: radial-gradient(120% 90% at 70% 0%, #46315e 0%, #1c1428 60%, #0c0812 100%) fixed; }
+body[data-depth="3"] { background: radial-gradient(120% 90% at 70% 0%, #6a1c2c 0%, #2a0b12 60%, #100408 100%) fixed; }
+body::after { display: none; }
+button, button:active { border: 1px solid #cfd2d8; border-bottom-color: #b4b8c0; border-radius: 5px; background: #fbfbfd; color: #1b1b1f; }
+button:hover:not(:disabled) { background: #eef1f6; }
+button:active:not(:disabled) { background: #e3e7ee; }
+button:focus-visible { outline: 2px solid #0a63c9; outline-offset: 1px; }
+button.primary, button.primary:hover:not(:disabled) { background: #0a63c9; border-color: #0a63c9; color: #fff; }
+button.danger { color: #b3261e; }
+button.off { background: #ffdad6; }
+nav button.on, .modes button.on { background: #e1ecfb; border-color: #0a63c9; }
+section, aside, footer, .window { background: #f3f3f5; border: 1px solid #c9ccd3; border-radius: 8px; box-shadow: 0 8px 24px #0005; }
+section.window, aside.window { padding: 0; }
+.window { overflow: hidden; }
+.titlebar { background: #e8eaef; color: #1b1b1f; font-weight: 600; padding: 7px 12px; border-bottom: 1px solid #d5d8de; }
+.list, .log, .racks { border-radius: 6px; }
+.list { border: 1px solid #e1e3e8; }
+.dialog { background: #f9f9fb; border: 1px solid #c9ccd3; border-radius: 10px; box-shadow: 0 24px 60px #0008; }
+.dialog.bsod { background: #0067b8; color: #fff; }
+.dialog.terminal { background: #0d1117; color: #e6edf3; border-color: #30363d; }
+.dialog.ransom { background: #7a0000; color: #fff; }
+.taskbar { background: #eef0f4ee; backdrop-filter: blur(12px); border-top: 1px solid #c9ccd3; }
+.desktop { border: 1px solid #0006; border-radius: 8px; background: radial-gradient(90% 80% at 60% 40%, #2f7fe0 0%, #12418a 45%, #07183a 100%); }
+.desktop > .window { box-shadow: 0 16px 40px #0009; }
+.desk-icon, .desk-icon:hover:not(:disabled), .desk-icon:active:not(:disabled) { background: none; border-color: transparent; color: #fff; }
+.desk-icon:hover:not(:disabled), .desk-icon:focus-visible { background: #ffffff26; }
+.card { border-radius: 10px; }
+.card:hover:not(:disabled) { background: #fff; transform: translateY(-2px); }
+.pc-note { display: none; font-size: 12px; color: #ffd9a0; }
+@media (max-width: 899px) { .pc-note { display: block; } }
+
+/* ---- 攻防戦 ---- */
+.battle { background: #0d1117f2; border: 1px solid #30363d; border-radius: 8px; color: #e6edf3; }
+.hud { display: grid; grid-template-columns: auto 1fr auto; gap: 16px; align-items: center; }
+.battle .race { grid-template-columns: max-content 1fr max-content; }
+.meter { position: relative; }
+.meter i { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #ffd166; }
+.guide { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
+.guide > span { font-size: 11px; background: #1f6feb; padding: 1px 8px; border-radius: 99px; }
+.guide button, .guide button:hover:not(:disabled), .guide button:active { background: none; border: 0; color: #fff; font-weight: 800; font-size: 14px; text-align: left; padding: 2px 0; }
+.guide em { margin-left: auto; font-style: normal; color: #ffd166; }
+.deck { display: grid; gap: 8px; margin-top: 8px; }
+.deck .window { display: flex; flex-direction: column; min-height: 0; }
+.deck .window[data-focus] { border-color: #2f81f7; box-shadow: 0 0 0 2px #2f81f7, 0 0 24px #2f81f788; }
+.deck .window[data-focus] .titlebar { background: #1f6feb; color: #fff; }
+.deck .window-body { overflow: auto; flex: 1; min-height: 0; max-height: 320px; }
+.deck .list li { flex-wrap: nowrap; }
+.deck .list .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.deck .list .row { flex: none; flex-wrap: nowrap; }
+.deck .list button { flex: none; }
+.deck button.wide { width: 100%; text-align: left; display: flex; flex-direction: column; }
+.deck .row:has(> button.wide) { display: block; margin-bottom: 6px; }
+button.urgent, button.urgent:hover:not(:disabled) { background: #b3261e; border-color: #b3261e; color: #fff; font-weight: 800; }
+.heist.attacker .window { background: #0d1117; border-color: #30363d; color: #e6edf3; }
+.heist.attacker .window[data-focus] { border-color: #2f81f7; }
+.heist.attacker .titlebar { background: #161b22; color: #7ee787; border-color: #30363d; font-family: ui-monospace, Menlo, monospace; }
+.heist.attacker .list, .heist.attacker .list li { background: #0d1117; border-color: #30363d; }
+.heist.attacker .list small, .heist.attacker button small { color: #9da7b3; }
+.heist.attacker button:not(.primary, :disabled), .heist.attacker button:disabled { background: #21262d; border-color: #30363d; color: #e6edf3; }
+.heist.attacker button.on:not(:disabled) { border-color: #7ee787; color: #7ee787; }
+.heist.attacker .cmd { margin: 0; background: #010409; min-height: 100%; }
+.toasts { position: fixed; right: 12px; bottom: 12px; z-index: 15; display: flex; flex-direction: column; gap: 8px; width: min(320px, calc(100vw - 24px)); }
+.toast, .toast:hover:not(:disabled), .toast:active:not(:disabled) { display: flex; flex-direction: column; gap: 2px; text-align: left; background: #fdfdfef5; border: 1px solid #c9ccd3; border-left: 4px solid #0a63c9; border-radius: 8px; box-shadow: 0 10px 30px #0008; padding: 8px 12px; }
+.toast.level-warn { border-left-color: #c77700; }
+.toast.level-danger { border-left-color: #b3261e; }
+.toast.new { animation: slide .35s ease-out; }
+@keyframes slide { from { transform: translateX(110%); } to { transform: none; } }
+.briefing { max-width: 520px; }
+.briefing ol { text-align: left; }
+.shield { display: flex; align-items: center; gap: 14px; text-align: left; margin-bottom: 10px; }
+.shield b { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; border: 6px solid #2da44e; font-size: 22px; }
+.shield.fair b { border-color: #c77700; }
+.shield.weak b { border-color: #b3261e; }
+.state { font-size: 11px; padding: 0 8px; border-radius: 99px; background: #ffdad6; }
+.state.on { background: #d7f5dd; }
+
+/* PCでは、攻防戦を1画面に収める */
+@media (min-width: 900px) {
+  body[data-screen="heist"] #app { max-width: 1400px; height: 100vh; min-height: 620px; display: flex; flex-direction: column; }
+  body[data-screen="heist"] .heist { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .deck { flex: 1; min-height: 0; }
+  .deck.defend { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr); }
+  .deck.defend .toolbar { grid-column: 1 / -1; }
+  .deck.attack { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: auto minmax(0, 1fr); }
+  .deck .window-body { max-height: none; }
+}
+@media (max-width: 899px) {
+  .hud { grid-template-columns: 1fr auto; }
+  .hud .race { grid-column: 1 / -1; grid-row: 2; }
+  .heist .window { scroll-margin-top: 210px; }
+}
+@media (prefers-reduced-motion: reduce) { .toast.new { animation: none; } }
+/* 背の低いPC画面では行を詰めて、一覧の下（見慣れないプロセスが並ぶ位置）まで見せる */
+@media (min-width: 900px) and (max-height: 820px) {
+  .deck .titlebar { padding: 3px 10px; }
+  .deck .window-body { padding: 4px 6px; }
+  .deck .list li { padding: 1px 6px; }
+  .deck button { padding: 1px 8px; font-size: 12px; }
+  .deck .name { font-size: 12px; line-height: 1.25; }
+  .heist .online { padding: 4px 10px; }
+  .deck, .deck.defend { gap: 5px; margin-top: 5px; }
+}

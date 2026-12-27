@@ -1,13 +1,13 @@
 // 画面の切り替え、操作の受け付け、時間の進行。
 import './style.css';
 import { sfx, toggleMute } from '../audio';
-import { addWork, buy, loadProfile, reward, saveProfile, type Profile, type UpgradeId } from './base/profile';
+import { addWork, buy, loadProfile, reward, saveProfile, type Profile } from './base/profile';
 import { runCommand } from './console/run';
 import { generate } from './daily/generate';
 import { loadDaily, markCleared, saveDaily, today } from './daily/record';
 import { advance, applyEvent, type LiveEvent, type LiveResult } from './live/behaviors';
 import { cpuMove, CPU_PACE } from './heist/cpu';
-import { NO_PERKS, createHeist, play, sideOf, step, type Move, type Perks, type Side } from './heist/engine';
+import { NO_DEFENSE, applyDefense, asDefense, createHeist, play, sideOf, step, type DefenseId, type Move, type Side } from './heist/engine';
 import { decodeDesign, encodeDesign, type Design } from './maker/code';
 import { buildCustom, customError, decodeCustom, encodeCustom, isCustom, newApp, newCustom, newItem, type Custom } from './maker/custom';
 import { CHAT_MAX, CODE_LENGTH, isDeviceAction, makeCode, normalizeCode, otherRole, type DeviceAction, type MatchKind, type Message, type Role } from './online/match';
@@ -188,13 +188,11 @@ function removeFromDraft(path: string): void {
 
 // ---- 情報の攻防戦 ----
 
-const perksOf = (h: HeistView): Perks => (h.cpu
-  ? { speed: h.side === 'attacker' ? profile.levels.power : 0, encrypt: h.side === 'defender' ? profile.levels.cooling : 0, block: h.side === 'defender' ? profile.levels.wall : 0 }
-  : NO_PERKS);
-
 function startHeist(side: Side, cpu: boolean, host: boolean): void {
   clearPopups();
-  screen = { name: 'heist', heist: { state: createHeist(), side, cpu, host, error: '', disguise: 0, gain: '', lost: '' } };
+  // CPU戦で守るときは、マイPCの対策が効く。対人戦は、準備ができた時点で守る側の対策を反映する
+  const state = createHeist(cpu && side === 'defender' ? profile.levels : NO_DEFENSE);
+  screen = { name: 'heist', heist: { state, side, cpu, host, error: '', disguise: 0, gain: '', lost: '', ready: false, rivalReady: cpu } };
   sendHeist();
   sfx.whisper();
 }
@@ -223,7 +221,7 @@ function move(h: HeistView, m: Move): void {
     link?.send({ t: 'move', move: m });
     return;
   }
-  const result = play(h.state, m, perksOf(h));
+  const result = play(h.state, m);
   h.state = result.state;
   h.error = result.error;
   if (!result.error) sfx.shield();
@@ -232,8 +230,8 @@ function move(h: HeistView, m: Move): void {
 }
 
 function heistTick(h: HeistView): void {
-  if (h.state.winner || h.lost || (!h.cpu && !h.host)) return;
-  h.state = step(h.state, perksOf(h));
+  if (h.state.winner || h.lost || (!h.cpu && !h.host) || !h.ready || !h.rivalReady) return;
+  h.state = step(h.state);
   const rival: Side = h.side === 'attacker' ? 'defender' : 'attacker';
   if (h.cpu && h.state.time % CPU_PACE[rival] === 0) {
     const m = cpuMove(h.state, rival, Math.random);
@@ -257,9 +255,14 @@ function heistAct(h: HeistView, name: string, id: string): void {
     'h-fast': { type: 'steal', id, speed: 'fast' }, 'h-stealth': { type: 'steal', id, speed: 'stealth' },
     'h-trash': { type: 'trash', mail: Number(id) }, 'h-kill': { type: 'kill', pid: Number(id) }, 'h-unrun': { type: 'unrun', name: id },
     'h-block': { type: 'block', ip: id }, 'h-encrypt': { type: 'encrypt', id }, 'h-password': { type: 'password' },
-    'h-antivirus': { type: 'antivirus' }, 'h-network': { type: 'network' },
+    'h-antivirus': { type: 'antivirus' }, 'h-quarantine': { type: 'quarantine' }, 'h-network': { type: 'network' },
   };
-  if (name === 'disguise') h.disguise = Number(id);
+  if (name === 'h-ready') {
+    h.ready = true;
+    if (!h.cpu && !h.host) link?.send({ t: 'ready', defense: profile.levels });
+    else if (!h.cpu && h.side === 'defender') h.state = applyDefense(h.state, profile.levels);
+    sendHeist();
+  } else if (name === 'disguise') h.disguise = Number(id);
   else if (name === 'h-again') {
     if (h.cpu || h.host) startHeist(h.side === 'attacker' ? 'defender' : 'attacker', h.cpu, h.host);
   } else if (moves[name]) move(h, moves[name]);
@@ -557,8 +560,16 @@ function receive(message: Message, host: boolean): void {
     if (screen.name !== 'heist') return;
     screen.heist.state = message.state;
     screen.heist.side = message.guest;
+    if (message.state.time > 0) screen.heist.rivalReady = true;
     if (!message.state.winner) screen.heist.gain = '';
     settleHeist(screen.heist);
+    return;
+  }
+  if (message.t === 'ready') {
+    if (!host || screen.name !== 'heist') return;
+    screen.heist.rivalReady = true;
+    if (screen.heist.side === 'attacker') screen.heist.state = applyDefense(screen.heist.state, asDefense(message.defense));
+    sendHeist();
     return;
   }
   if (message.t === 'move') {
@@ -687,7 +698,7 @@ function navigate(name: string, id: string): boolean {
       else show(customView(structuredClone(draft), true));
       return true;
     }
-    case 'buy': updateProfile(buy(profile, id as UpgradeId)); return true;
+    case 'buy': updateProfile(buy(profile, id as DefenseId)); return true;
     case 'play-work': {
       const shared = sharedView(id);
       if (shared) show(shared);

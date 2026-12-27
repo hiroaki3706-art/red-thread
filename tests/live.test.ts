@@ -56,7 +56,7 @@ describe('maker and base', () => {
   });
 
   it('buys upgrades only with enough coins', () => {
-    expect(buy(profile, 'power')).toEqual(profile);
-    expect(buy({ ...profile, coins: 150 }, 'power')).toMatchObject({ coins: 50, levels: { power: 1 } });
+    expect(buy(profile, 'auth')).toEqual(profile);
+    expect(buy({ ...profile, coins: 150 }, 'auth')).toMatchObject({ coins: 50, levels: { auth: 1 } });
   });
 });

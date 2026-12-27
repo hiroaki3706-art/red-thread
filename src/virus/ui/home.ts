@@ -33,14 +33,14 @@ export function homeHtml(h: HomeInfo): string {
     <h1 class="logo">ウイルス追放</h1>
     <p class="lead">深夜、あなたのPCの中に何かがいる。<br>調べて、順番を考えて、追い出してください。</p>
     ${wallet(h.profile)}<p class="error" role="alert">${esc(h.notice)}</p>
-    <div class="cards">
+    <p class="pc-note">この作品はパソコン（横長の画面）向けです。スマホでは操作しづらい場合があります。</p><div class="cards">
       ${card('daily', '', '📅', '本日の感染', `毎日1問。第${h.number}回`, h.cleared ? '✅ クリア済み' : h.streak > 0 ? `🔥 ${h.streak}日連続中` : '未挑戦')}
       ${card('story', 'easy', '📖', '物語（やさしい）', '操作を覚えながら進む8章', `${h.easy.done} / ${h.easy.total}章`)}
       ${card('story', 'hard', '🔥', '物語（むずかしい）', '新しい仕掛けの6章', `${h.hard.done} / ${h.hard.total}章`)}
       ${card('lobby', 'versus', '⚔️', '情報の攻防戦', '盗む側と守る側が、同時に動く')}
       ${card('lobby', 'coop', '🤝', '2人で協力', '調べる人と操作する人に分かれる')}
       ${card('maker', '', '🛠', 'ウイルス工房', '自分で考えた罠を作って配る')}
-      ${card('base', '', '💻', 'マイPC', 'コインで設備を強化する')}
+      ${card('base', '', '💻', 'マイPC', '自分のPCの守りを固める')}
       ${card('practice', '', '🎲', '練習問題', '何問でも。記録は残りません')}
     </div>
     <div class="row center">${btn('mute', '', isMuted() ? '🔇 音：切' : '🔊 音：入')}</div>

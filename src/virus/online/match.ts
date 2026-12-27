@@ -1,5 +1,5 @@
 // 協力と対戦の決まりごと。通信にも画面にも依存しない。
-import { isHeist, isMove, type Heist, type Move, type Side } from '../heist/engine';
+import { isHeist, isMove, type Defense, type Heist, type Move, type Side } from '../heist/engine';
 import { LIVE_NAMES, type LiveName } from '../live/behaviors';
 
 export type MatchKind = 'coop' | 'versus';
@@ -28,6 +28,8 @@ export type Message =
   | { t: 'chat'; text: string }
   /** 攻防戦：ホストが進めた状態と、ゲストの担当 */
   | { t: 'heist'; state: Heist; guest: Side }
+  /** 攻防戦：ゲストの準備完了と、ゲストのPCの対策 */
+  | { t: 'ready'; defense: Defense }
   /** 攻防戦：ゲストの操作 */
   | { t: 'move'; move: Move };
 
@@ -46,7 +48,8 @@ export function parseMessage(raw: unknown): Message | null {
     || (m.t === 'chat' && str(m.text))
     || (m.t === 'live' && isLive(m.name) && str(m.id))
     || (m.t === 'heist' && isHeist(m.state) && (m.guest === 'attacker' || m.guest === 'defender'))
-    || (m.t === 'move' && isMove(m.move));
+    || (m.t === 'move' && isMove(m.move))
+    || (m.t === 'ready' && typeof m.defense === 'object' && m.defense !== null);
   return ok ? (raw as Message) : null;
 }
 
