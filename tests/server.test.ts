@@ -2,6 +2,9 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { beforeEach, describe, expect, it } from 'vitest';
 import worker, { type Env, type Statement } from '../server/worker';
+import { createBattle } from '../src/fortress/game/battle';
+import { challengeOf } from '../src/fortress/game/challenge';
+import { solveFrom } from '../src/fortress/game/solver';
 
 /** D1 の代わりに、手元の SQLite で同じ SQL を動かす */
 function database(): Env['DB'] {
@@ -81,5 +84,19 @@ describe('online server', () => {
     const bought = (await call(user(1), '/command', { type: 'control', control: 'ids' })).data;
     expect(bought.error).toBe('');
     expect((await call(user(1), '/me')).data.coins).toBe(380);
+  });
+});
+
+describe('weekly target', () => {
+  it('recomputes the score on the server and ranks it', async () => {
+    const me = (await call(user(1), '/me')).data;
+    const week = me.challenge.week;
+    const c = challengeOf(week);
+    const actions = solveFrom(createBattle(c.defense, c.tools, c.seed, c));
+    expect((await call(user(1), '/challenge')).data).toEqual([]);
+    const sent = (await call(user(1), '/command', { type: 'challenge', week, actions, best: 999999 })).data;
+    expect(sent.error).toBe('');
+    await call(user(2), '/me');
+    expect((await call(user(2), '/challenge')).data).toEqual([expect.objectContaining({ place: 1, me: false, rating: sent.player.challenge.best })]);
   });
 });

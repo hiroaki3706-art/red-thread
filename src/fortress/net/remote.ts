@@ -48,5 +48,6 @@ export function remoteBackend(url: string, storage: Storage): Backend {
     finishRaid: (raidId, actions) => call('/raid/finish', { raidId, actions }),
     defenses: () => call('/defenses'),
     ranking: () => call('/ranking'),
+    challengeRanking: () => call('/challenge'),
   };
 }

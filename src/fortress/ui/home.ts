@@ -1,6 +1,7 @@
 // 起動画面、ダッシュボード、依頼、戦績、図鑑、ランク戦の受付。
 import { TUTORIAL_REWARD, missionBoard, points, type Player } from '../game/rules';
 import { CHAPTERS } from '../game/story';
+import { CHALLENGE_REWARD } from '../game/challenge';
 import { DIVISIONS, RANKED_BUDGET, divisionOf, layoutPoints } from '../game/ranked';
 import { ACHIEVEMENTS, UNLOCKS, levelOf, nextLevelXp, unlockLevel, unlocked, type UnlockId } from '../game/progress';
 import { GRADES } from '../game/world';
@@ -54,6 +55,7 @@ export function dashboardHtml(p: Player): string {
   return `<div class="dash">
     <section class="hero"><div><small>${hero.kicker}</small><h2>${hero.title}</h2><p>${hero.text}</p></div>${btn(hero.act, hero.id, hero.label, 'class="primary"')}</section>
     <div class="modes">${cards}</div>
+    <section class="weekly-target"><div><b>今週の標的</b><small>全員が同じ会社を攻めて点を競う ・ ${p.challenge.best ? `自己ベスト ${p.challenge.best} 点` : `初得点で資金${CHALLENGE_REWARD.coins}`}</small></div>${btn('challenge', '', '挑戦する')}</section>
     <div class="tiles">
       ${tile('レベル', `Lv ${level}`, top ? `次まで ${top - p.xp}` : '最高', top ? Math.round((p.xp / top) * 100) : 100)}
       ${tile('今日の依頼', `${board.filter((r) => r.done >= r.mission.goal).length} / ${board.length}`, '毎日0時に更新', Math.round((board.filter((r) => r.done >= r.mission.goal).length / board.length) * 100))}

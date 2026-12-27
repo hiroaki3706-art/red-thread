@@ -7,6 +7,7 @@ import { RANKED_BUDGET, START_RATING, layoutPoints, ratingChange, seasonOf, step
 import { unlockLevel, levelOf } from './progress';
 import { WEEKLY, dailyFor, weekOf, type Mission, type MissionEvent } from './missions';
 import { CHAPTERS, storyClears } from './story';
+import { CHALLENGE_REWARD, challengeResult, challengeWeek, dayOf, freshRecord, scoreOf, type ChallengeRecord } from './challenge';
 import type { Grade } from './incident';
 
 export interface Player {
@@ -32,6 +33,8 @@ export interface Player {
   weekly: Weekly;
   /** クリアしたストーリーの章の数 */
   story: number;
+  /** 今週の標的の記録 */
+  challenge: ChallengeRecord;
 }
 
 export type Mode = 'casual' | 'ranked';
@@ -42,7 +45,6 @@ export interface Weekly { week: string; progress: Partial<Record<MissionEvent, n
 export const TUTORIAL_REWARD = 300;
 const DEFEND_REWARD = 40;
 
-const dayOf = (now: number) => new Date(now + 9 * 3_600_000).toISOString().slice(0, 10);
 const freshDaily = (day: string): Daily => ({ day, progress: {}, claimed: [], incidents: 0 });
 const freshWeekly = (day: string): Weekly => ({ week: weekOf(day), progress: {}, claimed: [] });
 
@@ -73,6 +75,7 @@ export type Command =
   | { type: 'claim'; mission: string }
   | { type: 'story'; chapter: number; actions?: Action[]; grade?: Grade }
   | { type: 'tutorial' }
+  | { type: 'challenge'; week: string; actions: Action[] }
   | { type: 'incident'; grade: Grade };
 
 const HOUR = 3_600_000;
@@ -102,7 +105,7 @@ export function newPlayer(id: string, name: string, now: number): Player {
     tools: Object.fromEntries(TOOL_IDS.map((t) => [t, 1])) as Tools,
     collectedAt: now, shieldUntil: 0,
     season: seasonOf(now), rating: START_RATING, rankedPlayed: 0, layout: startLayout(),
-    stats: { raids: 0, wins: 0, stars: 0, perfect: 0, defended: 0, breached: 0, incidentS: 0 }, daily: freshDaily(dayOf(now)), tutorialDone: false, xp: 0, weekly: freshWeekly(dayOf(now)), story: 0,
+    stats: { raids: 0, wins: 0, stars: 0, perfect: 0, defended: 0, breached: 0, incidentS: 0 }, daily: freshDaily(dayOf(now)), tutorialDone: false, xp: 0, weekly: freshWeekly(dayOf(now)), story: 0, challenge: freshRecord(challengeWeek(now)),
   };
 }
 
@@ -128,6 +131,7 @@ export function refresh(saved: Player, now: number): Player {
   }
   if (p.daily.day !== dayOf(now)) p.daily = freshDaily(dayOf(now));
   if (p.weekly.week !== weekOf(dayOf(now))) p.weekly = freshWeekly(dayOf(now));
+  if (p.challenge.week !== challengeWeek(now)) p.challenge = freshRecord(challengeWeek(now));
   if (p.season !== seasonOf(now)) {
     p.season = seasonOf(now);
     p.rating = Math.round((p.rating + START_RATING) / 2);
@@ -202,6 +206,20 @@ export function apply(player: Player, command: Command, now: number): { player: 
       p.story++;
       p.coins += chapter.reward.coins;
       p.xp += chapter.reward.xp;
+      break;
+    }
+    case 'challenge': {
+      if (command.week !== p.challenge.week) return no('標的が入れ替わりました。新しい標的に挑戦してください。');
+      const result = challengeResult(command.week, command.actions);
+      const score = scoreOf(result);
+      p.challenge.tries++;
+      if (score > p.challenge.best) {
+        if (!p.challenge.best) {
+          p.coins += CHALLENGE_REWARD.coins;
+          p.xp += CHALLENGE_REWARD.xp;
+        }
+        Object.assign(p.challenge, { best: score, percent: result.percent, trace: result.trace, stars: result.stars });
+      }
       break;
     }
     case 'tutorial':
@@ -299,6 +317,7 @@ export function isCommand(value: unknown): value is Command {
     case 'control': return oneOf(CONTROL_IDS, value.control);
     case 'tool': return oneOf(TOOL_IDS, value.tool);
     case 'layout': return oneOf(LAYOUT_KEYS, value.key) && (value.delta === 1 || value.delta === -1);
+    case 'challenge': return typeof value.week === 'string' && value.week.length === 10 && isActions(value.actions);
     case 'claim': return typeof value.mission === 'string' && value.mission.length < 20;
     case 'story': return Number.isInteger(value.chapter) && (value.chapter as number) >= 0 && (value.chapter as number) < CHAPTERS.length
       && (value.actions === undefined || isActions(value.actions)) && (value.grade === undefined || oneOf(['S', 'A', 'B', 'C'], value.grade));

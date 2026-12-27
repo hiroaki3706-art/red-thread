@@ -1,6 +1,7 @@
 // 対人戦のサーバー(Cloudflare Workers + D1)。
 // 端末から受け取るのは「操作」だけで、戦闘の結果・コイン・トロフィーはここで計算し直す。
 import { resultOf, simulate, type Action } from '../src/fortress/game/battle';
+import { challengeWeek } from '../src/fortress/game/challenge';
 import { makeName } from '../src/fortress/game/league';
 import { npcLayout, npcPlayer } from '../src/fortress/game/npc';
 import { seasonOf } from '../src/fortress/game/ranked';
@@ -156,6 +157,21 @@ async function ranking(env: Env, me: Player, now: number): Promise<Rank[]> {
   return [...list, { place: (above?.n ?? 0) + 1, name: me.name, rating: me.rating, me: true }];
 }
 
+/** 今週の標的の順位。点は /command で操作列から計算し直したもの */
+async function challengeRanking(env: Env, me: Player, now: number): Promise<Rank[]> {
+  const week = challengeWeek(now);
+  const played = "json_extract(data, '$.challenge.week') = ? AND json_extract(data, '$.challenge.best')";
+  const top = await env.DB.prepare(`SELECT id, data FROM players WHERE ${played} > 0 ORDER BY json_extract(data, '$.challenge.best') DESC, id LIMIT ?`)
+    .bind(week, RANKING_SIZE).all<{ id: string; data: string }>();
+  const list = top.results.map((r, i) => {
+    const p = JSON.parse(r.data) as Player;
+    return { place: i + 1, name: p.name, rating: p.challenge.best, me: r.id === me.id };
+  });
+  if (list.some((r) => r.me) || !me.challenge.best) return list;
+  const above = await env.DB.prepare(`SELECT COUNT(*) AS n FROM players WHERE ${played} > ?`).bind(week, me.challenge.best).first<{ n: number }>();
+  return [...list, { place: (above?.n ?? 0) + 1, name: me.name, rating: me.challenge.best, me: true }];
+}
+
 async function readBody(request: Request): Promise<Record<string, unknown>> {
   const text = await request.text();
   if (text.length > MAX_BODY) throw new Failure(413, '送られた内容が大きすぎます。');
@@ -177,6 +193,7 @@ async function route(request: Request, env: Env, now: number): Promise<unknown> 
     case 'GET /me': return me;
     case 'GET /targets': return findTargets(env, me, url.searchParams.get('mode') === 'ranked' ? 'ranked' : 'casual', now);
     case 'GET /ranking': return ranking(env, me, now);
+    case 'GET /challenge': return challengeRanking(env, me, now);
     case 'GET /defenses': {
       const list = await env.DB.prepare('SELECT record FROM raids WHERE defender = ? AND done = 1 ORDER BY created DESC LIMIT ?')
         .bind(row.id, DEFENSE_LOG).all<{ record: string }>();

@@ -89,5 +89,9 @@ export function localBackend(storage: Pick<Storage, 'getItem' | 'setItem'>, now:
     },
     defenses: () => Promise.resolve(save.log),
     ranking: () => Promise.resolve([]),
+    challengeRanking: () => {
+      const { name, challenge } = save.player;
+      return Promise.resolve(challenge.best ? [{ place: 1, name, rating: challenge.best, me: true }] : []);
+    },
   };
 }

@@ -5,8 +5,9 @@ import { puzzleFor } from '../src/fortress/game/puzzle';
 import { advise, attackerTurn, respond, startIncident, type Incident } from '../src/fortress/game/incident';
 import { raidTerms } from '../src/fortress/game/terms';
 import { RANKED_BUDGET, RANKED_TOOLS, layoutPoints, ratingChange } from '../src/fortress/game/ranked';
+import { challengeOf, challengeResult, scoreOf } from '../src/fortress/game/challenge';
 import { apply, income, missionBoard, isActions, isCommand, newPlayer, outcomeOf, refresh, settleDefender, targetOf } from '../src/fortress/game/rules';
-import { solve } from '../src/fortress/game/solver';
+import { solve, solveFrom } from '../src/fortress/game/solver';
 import { CHAPTERS, storyClears } from '../src/fortress/game/story';
 import { dailyFor, weekOf } from '../src/fortress/game/missions';
 import { localBackend } from '../src/fortress/net/local';
@@ -352,5 +353,34 @@ describe('依頼', () => {
     const got = apply(p, { type: 'claim', mission: 'w-raid' }, monday + day);
     expect(got.error).toBe('');
     expect(apply(got.player, { type: 'claim', mission: 'w-raid' }, monday + day).error).not.toBe('');
+  });
+});
+
+describe('今週の標的', () => {
+  const week = '2026-12-21';
+  const best = () => {
+    const c = challengeOf(week);
+    const b = createBattle(c.defense, c.tools, c.seed, c);
+    return solveFrom(b);
+  };
+
+  it('同じ週なら同じ標的で、得点できる', () => {
+    expect(challengeOf(week)).toEqual(challengeOf(week));
+    for (const w of ['2026-12-21', '2026-12-28', '2027-01-04', '2027-01-11']) {
+      const c = challengeOf(w);
+      expect(scoreOf(challengeResult(w, solveFrom(createBattle(c.defense, c.tools, c.seed, c))))).toBeGreaterThan(0);
+    }
+  }, 30_000);
+
+  it('最高点だけを残し、報酬は週に一度。追跡されたら0点', () => {
+    const now = Date.UTC(2026, 11, 22);
+    const actions = best();
+    const first = apply(newPlayer('p', 'n', now), { type: 'challenge', week, actions }, now).player;
+    expect(first.coins).toBe(1000);
+    const again = apply(first, { type: 'challenge', week, actions: [] }, now).player;
+    expect([again.coins, again.challenge.best, again.challenge.tries]).toEqual([1000, first.challenge.best, 2]);
+    expect(scoreOf({ stars: 0, percent: 0, looted: 0, trace: 100, caught: true })).toBe(0);
+    expect(apply(first, { type: 'challenge', week: '2026-12-14', actions }, now).error).not.toBe('');
+    expect(refresh(first, now + 7 * 86_400_000).challenge.best).toBe(0);
   });
 });

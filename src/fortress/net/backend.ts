@@ -30,4 +30,6 @@ export interface Backend {
   finishRaid(raidId: string, actions: Action[]): Promise<{ player: Player; outcome: Outcome }>;
   defenses(): Promise<DefenseRecord[]>;
   ranking(): Promise<Rank[]>;
+  /** 今週の標的の順位。rating の欄には点を入れる */
+  challengeRanking(): Promise<Rank[]>;
 }

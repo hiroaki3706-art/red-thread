@@ -92,6 +92,8 @@ export interface Deck {
   goal: string;
   /** 通常戦で、全部奪った時の資金。それ以外は null */
   stake: number | null;
+  /** 今週の標的に挑戦中なら、いま切断した場合の点と自己ベスト */
+  challenge: { score: number; best: number } | null;
 }
 
 /** 次に相手がしてくることと、いま賭かっているもの */
@@ -139,7 +141,7 @@ export function raidHtml(d: Deck): string {
     return btn('op', type, `<b>${ACTIONS[type].name}</b><small>${reason || `${ACTIONS[type].role} ・ ${shown}`}</small>`, `class="op ${type} ${d.lesson?.type === type && d.lesson.host === d.selected ? 'guide' : ''}" ${off(Boolean(reason) || d.typing || isOver(b))}`);
   }).join('');
   const condition = conditionOf(b.seed);
-  return `${d.goal ? `<p class="coach"><b>目標:</b> ${d.goal}</p>` : ''}<p class="case"><b>${esc(b.world.company)}</b>(${b.world.kind}) ・ <span title="${condition.text}">${condition.name}</span></p><div class="status">${stars(r.stars)}<span>奪取データ <b>${r.percent}%</b></span></div>${meter(b.trace, '追跡度(100で切断)')}${threat(b, d.stake)}
+  return `${d.goal ? `<p class="coach"><b>目標:</b> ${d.goal}</p>` : ''}${d.challenge ? `<p class="stake">今切断すると <b>${d.challenge.score}</b> 点 ・ 自己ベスト ${d.challenge.best} 点</p>` : ''}<p class="case"><b>${esc(b.world.company)}</b>(${b.world.kind}) ・ <span title="${condition.text}">${condition.name}</span></p><div class="status">${stars(r.stars)}<span>奪取データ <b>${r.percent}%</b></span></div>${meter(b.trace, '追跡度(100で切断)')}${threat(b, d.stake)}
     <h2 class="row-line">${icon(d.selected)}${h.name}</h2><p class="mono">${h.domain} / ${h.ip}</p>${intel(b, d.selected)}
     ${d.lesson ? `<p class="coach lesson"><b>${d.lesson.step}</b> ${d.lesson.text}</p>` : d.hints ? `<p class="coach">${hint(b)}</p>` : ''}<div class="ops">${buttons || '<p class="note">この機器でできることはありません。</p>'}</div>
     ${btn('disconnect', '', b.count ? '切断して終了(戦果を確定)' : 'やめて戻る', 'class="danger"')}`;

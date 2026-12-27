@@ -290,3 +290,8 @@ button.mode { display: flex; gap: 12px; align-items: center; text-align: left; p
 /* 引き際の表示 */
 .stake { margin: 4px 0; padding: 4px 8px; border: 1px dashed var(--warn); border-radius: 4px; font-size: .85rem; color: var(--warn); }
 .overlay .dialog:has(#review) { max-height: 92vh; overflow-y: auto; }
+
+/* 今週の標的 */
+.weekly-target { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--warn); border-radius: 8px; padding: 8px 14px; margin-bottom: 8px; }
+.weekly-target small { display: block; color: var(--muted); }
+.score { font-size: 2.2rem; font-weight: bold; color: var(--accent); margin: 4px 0; }
