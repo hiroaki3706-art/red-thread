@@ -28,8 +28,11 @@ export interface Session {
 }
 
 export const LIMIT = 100;
+/** パスワード入力をやめるときに送る行 */
+export const CANCEL = '^C';
 const SCREEN_LINES = 80;
-const COSTS: Record<string, number> = { nmap: 4, ssh: 2, phish: 6, scp: 3 };
+/** 打った行ごとに進む分。フォルダの移動では進まない(ボタンで1段ずつ開いても不利にならないように) */
+const COSTS: Record<string, number> = { help: 0, ls: 0, cd: 0, nmap: 4, ssh: 2, phish: 6, scp: 3 };
 const WARN = 40;
 const LOCKDOWN = 70;
 
@@ -297,14 +300,17 @@ export function execute(s: Session, input: string): Line[] {
   const text = input.trim();
   if (s.result || !text) return out;
   const before = s.minute;
-  if (s.auth) {
+  if (s.auth && text === CANCEL) {
+    s.auth = null;
+    say(out, '^C', 'cmd');
+  } else if (s.auth) {
     say(out, `${promptOf(s)} ${'*'.repeat(Math.min(12, text.length))}`, 'cmd');
     s.minute += 1;
     login(s, out, text);
   } else {
     const [verb, ...args] = text.split(/\s+/);
     say(out, `${promptOf(s)} ${text}`, 'cmd');
-    if (verb !== 'help') s.minute += COSTS[verb] ?? 1;
+    s.minute += COSTS[verb] ?? 1;
     dispatch(s, out, verb.toLowerCase(), args);
   }
   patrol(s, out, before);

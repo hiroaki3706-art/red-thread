@@ -82,7 +82,7 @@ function objective(r: Random, kind: ObjectiveKind, people: Person[], data: Recor
     ];
     return {
       kind, title: '承認された見積書を入手せよ', answer: '', paths: [`/srv/data/sales/${good}`],
-      brief: ['依頼主は競合会社の調査員を名乗っている。', '欲しいのは「部長が承認した版」の見積書だけ。版を間違えると報酬は出ない。', '見つけたら scp ファイル名 で手元にコピーする。'],
+      brief: ['依頼主は競合会社の調査員を名乗っている。', '欲しいのは「部長が承認した版」の見積書だけ。版を間違えると報酬は出ない。', '見つけたら手元に持ち出す(コマンドは scp)。'],
     };
   }
   if (kind === 'culprit') {
@@ -100,7 +100,7 @@ function objective(r: Random, kind: ObjectiveKind, people: Person[], data: Recor
     data['/srv/data/logs/assets.csv'] = ['端末,使用者', ...people.map((p) => `${pcs.get(p.id)},${p.id}`)];
     return {
       kind, title: '情報を流した社員を突き止めよ', answer: culprit.id, paths: [],
-      brief: ['この会社の社長からの極秘依頼。社内の誰かが設計図を外へ流している。', '記録を突き合わせて犯人を特定し、report 社員ID で報告する(例: report sato)。', '間違いは1回まで。無実の人を告発しないように。'],
+      brief: ['この会社の社長からの極秘依頼。社内の誰かが設計図を外へ流している。', '社内の記録を突き合わせて、犯人を特定して報告する。', '間違いは1回まで。無実の人を告発しないように。'],
     };
   }
   const stamp = `customers_${2024 + r.int(2)}.csv`;
@@ -111,7 +111,7 @@ function objective(r: Random, kind: ObjectiveKind, people: Person[], data: Recor
   data['/etc/crontab'] = ['# 毎晩の控え', `0 3 * * * cp /srv/data/marketing/${stamp} ${copy}`];
   return {
     kind, title: '不正に集められた名簿を、控えごと消せ', answer: '', paths: [`/srv/data/marketing/${stamp}`, copy],
-    brief: ['依頼主は、勝手に名簿に載せられた被害者の会。', '個人情報の入った名簿を rm で消す。どこかに控えがあれば、それも消すこと。', '関係ないファイルを消すと、すぐに気づかれる。'],
+    brief: ['依頼主は、勝手に名簿に載せられた被害者の会。', '個人情報の入った名簿を消す。どこかに控えがあれば、それも消すこと。', '関係ないファイルを消すと、すぐに気づかれる。'],
   };
 }
 

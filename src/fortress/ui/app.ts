@@ -43,7 +43,7 @@ const WINDOWS: Record<Screen['name'], string> = {
 
 export function startApp(root: HTMLElement, backend: Backend): void {
   root.innerHTML = `<header id="top"></header><main><section id="left"><div id="stage"></div>
-      <div id="console"><div class="bar">operator@ops: ~/session</div><div id="log" aria-live="polite"></div><form id="prompt"><span id="ps">$</span><input id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="コマンド入力" placeholder="scan web / help"></form><div id="chips"></div></div></section>
+      <div id="console"><div class="bar">operator@ops: ~/session</div><div id="log" aria-live="polite"></div><form id="prompt"><span id="ps">$</span><input id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="コマンド入力" placeholder="scan web / help"></form><div id="pad"></div></div></section>
       <aside><div class="bar" id="window"></div><div id="panel"></div></aside></main>
     <footer><span id="net"></span><span id="clock"></span></footer>
     <div id="title"></div><div id="modal"></div><div id="toast" role="alert"></div>
@@ -64,6 +64,7 @@ export function startApp(root: HTMLElement, backend: Backend): void {
   /** 打った行の履歴(↑↓で呼び出す) */
   const history: string[] = [];
   let historyAt = 0;
+  let pad = field.freshPad();
   applySettings(settings);
   const watching = watchController({
     backend,
@@ -208,11 +209,17 @@ export function startApp(root: HTMLElement, backend: Backend): void {
       el('stage').innerHTML = s.name === 'operation' ? operation.boardHtml(player, s.run) : home.dashboardHtml(player);
       el('stage').querySelector('.dash')!.scrollTop = at;
     }
-    el('prompt').hidden = s.name !== 'raid' && !watch && !op;
+    el('prompt').hidden = op ? !field.typing() : s.name !== 'raid' && !watch;
     input.placeholder = watch ? 'inspect pc / isolate db / help' : op ? (op.session.auth ? '' : 'curl /staff / help') : 'scan web / help';
     input.type = op?.session.auth ? 'password' : 'text';
     el('ps').textContent = op ? field.prompt(op) : '$';
-    el('chips').innerHTML = op && !queue.length && !op.session.result ? field.chipsHtml(op) : '';
+    const padBox = el('pad');
+    const at = padBox.scrollTop;
+    // 出力を流している間は、ボタンを消さずに薄くする(画面がガタつかないように)
+    padBox.classList.toggle('waiting', Boolean(op && queue.length));
+    if (!op || op.session.result) padBox.innerHTML = '';
+    else if (!queue.length) padBox.innerHTML = field.padHtml(op, pad);
+    padBox.scrollTop = at;
   }
 
   function show(next: Screen): void {
@@ -494,11 +501,12 @@ export function startApp(root: HTMLElement, backend: Backend): void {
 
   function openField(op: field.Field, resumed: boolean): void {
     modal('');
+    pad = field.freshPad();
     show({ name: 'field', field: op });
     if (resumed) op.session.screen.forEach(write);
-    write({ kind: 'info', text: resumed ? '調査を再開した。前に読んだ資料は「手帳」にあります。' : `依頼を受けた。対象は ${op.session.case.company}。公開サイトは curl / で読める。help で命令の一覧。` });
+    write({ kind: 'info', text: resumed ? '調査を再開した。前に読んだ資料は「手帳」にあります。' : `依頼を受けた。対象は ${op.session.case.company}。まずは「公開サイトを見る」から。` });
     render();
-    if (window.matchMedia('(pointer: fine)').matches) input.focus();
+    if (field.typing() && window.matchMedia('(pointer: fine)').matches) input.focus();
   }
 
   function investigate(text: string): void {
@@ -510,7 +518,8 @@ export function startApp(root: HTMLElement, backend: Backend): void {
     const chats = op.session.chat.length;
     const lines = field.submit(op, text);
     if (op.session.chat.length > chats) sound('chat');
-    el('chips').innerHTML = '';
+    pad = field.freshPad();
+    el('pad').scrollTop = 0;
     print(lines, () => {
       render();
       if (!op.session.result) return;
@@ -714,6 +723,13 @@ export function startApp(root: HTMLElement, backend: Backend): void {
         return;
       }
       case 'field-type': if (!queue.length) investigate(id); return;
+      case 'field-menu': pad.menu = id; el('pad').scrollTop = 0; break;
+      case 'field-pick': {
+        const [part, value] = id.split(':');
+        pad[part === 'word' ? 'word' : 'number'] = value;
+        break;
+      }
+      case 'field-input': field.toggleTyping(); break;
       case 'field-doc': if (s.name === 'field' && s.field) modal(field.docHtml(s.field, Number(id))); return;
       case 'field-hint': if (s.name === 'field' && s.field) write({ kind: 'ok', text: `先輩: ${field.hint(s.field)}` }); return;
       case 'field-quit': modal(ui.confirmHtml('この依頼を断りますか？', '途中の調査は消えます。', 'field-quit-now', '断る')); return;

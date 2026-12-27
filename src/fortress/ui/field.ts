@@ -1,6 +1,7 @@
 // 潜入調査の画面。進み具合は「打った行の列」として端末に残し、開き直すと同じ状況を作り直す。
-import { LIMIT, createSession, execute, here, hintOf, listDir, promptOf, replay, scoreOf, type Line, type Session } from '../game/field/engine';
+import { CANCEL, LIMIT, createSession, execute, here, hintOf, listDir, promptOf, replay, scoreOf, type Line, type Session } from '../game/field/engine';
 import { clockText } from '../game/field/generate';
+import { foundPages, padOf, passwordKit, type Choice } from '../game/field/pad';
 import { TITLE, btn, esc } from './panels';
 
 const SAVE = 'ops-field';
@@ -82,12 +83,6 @@ function finish(f: Field): void {
   write(RECORD, record);
 }
 
-/** 読んだページに名前が出てきた、公開サイトのページ */
-const foundPages = (s: Session) => Object.keys(s.case.web).filter((path) => {
-  const name = path.split('/').filter(Boolean).pop();
-  return name !== undefined && s.docs.some((d) => d.title.startsWith('Web ') && d.lines.some((l) => l.includes(name)));
-});
-
 /** 打ちかけの言葉を、命令・社員ID・ファイル名で補う */
 export function complete(f: Field, text: string): string {
   const s = f.session;
@@ -113,21 +108,40 @@ function pathsNear(s: Session, typed: string): string[] {
   return listDir(s, at.host, dir).map((n) => base + n);
 }
 
-/** 端末の下に出す、すぐ打てる候補。キーボードが苦手でも進められる */
-function chips(s: Session): string[] {
-  if (s.auth) return [];
-  const at = here(s);
-  if (!at) {
-    const pages = [...new Set(['/staff', '/robots.txt', ...foundPages(s)])].filter((p) => !s.docs.some((d) => d.title === `Web ${p}`));
-    if (!s.docs.length) return ['help', 'curl /'];
-    const people = s.docs.some((d) => d.title === 'Web /staff') ? s.case.people.map((p) => `sns ${p.id}`) : [];
-    return [...pages.map((p) => `curl ${p}`), ...people];
-  }
-  const entries = listDir(s, at.host, at.cwd).map((n) => (n.endsWith('/') ? `cd ${n.slice(0, -1)}` : `cat ${n}`));
-  return ['ls', ...(at.cwd === '/' ? [] : ['cd ..']), ...entries, 'exit'];
+const INPUT_KEY = 'ops-field-input';
+/** 打たずにボタンで遊ぶのが標準 */
+export const typing = () => read<string>(INPUT_KEY, 'pad') === 'keys';
+export const toggleTyping = () => { write(INPUT_KEY, typing() ? 'pad' : 'keys'); };
+
+/** ボタン操作で開いているメニューと、組み立て中のパスワード */
+export interface Pad { menu: string; word: string; number: string }
+export const freshPad = (): Pad => ({ menu: '', word: '', number: '' });
+
+const pick = (part: 'word' | 'number', list: Choice[], chosen: string) =>
+  list.map((c) => btn('field-pick', esc(`${part}:${c.value}`), esc(c.label), `aria-pressed="${c.value === chosen}"`)).join('');
+const section = (title: string, buttons: string) => `${title ? `<h4>${title}</h4>` : ''}<div>${buttons}</div>`;
+
+function passwordHtml(s: Session, pad: Pad): string {
+  const kit = passwordKit(s);
+  const built = pad.word + pad.number;
+  const none = '<small>材料がありません。戻って、社員の投稿や置き忘れた控えを読みましょう。</small>';
+  return [
+    kit.found.length ? section('見つけたパスワードを使う', kit.found.map((c) => btn('field-type', esc(c.value), esc(c.label))).join('')) : '',
+    section('組み立てる ① 言葉', pick('word', kit.words, pad.word) || none),
+    section('② 数字', pick('number', kit.numbers, pad.number) || none),
+    section('', `${btn('field-type', esc(built), built ? `「${esc(built)}」でログイン` : '言葉と数字を選ぶ', `class="primary" ${pad.word && pad.number ? '' : 'disabled'}`)}${btn('field-type', CANCEL, '← やめる')}`),
+  ].join('');
 }
 
-export const chipsHtml = (f: Field) => chips(f.session).map((c) => btn('field-type', esc(c), esc(c))).join('');
+export function padHtml(f: Field, pad: Pad): string {
+  const s = f.session;
+  const toggle = btn('field-input', '', typing() ? '▦ ボタンで選ぶ' : '⌨ 自分で打つ', 'class="toggle-input"');
+  if (typing()) return section('', toggle);
+  const body = s.auth ? passwordHtml(s, pad)
+    : padOf(s, pad.menu).map((g) => section(g.title, g.actions.map((a) =>
+      (a.cmd ? btn('field-type', esc(a.cmd), esc(a.label)) : btn('field-menu', esc(a.menu ?? ''), esc(a.label)))).join(''))).join('');
+  return body + section('', toggle);
+}
 
 export function boardHtml(f: Field): string {
   const s = f.session;
@@ -146,7 +160,7 @@ export function boardHtml(f: Field): string {
     <div class="field-chat" aria-live="polite">${s.chat.length ? s.chat.map((l) => `<p>${esc(l)}</p>`).join('') : '<p class="quiet">社内チャットは静かだ。派手に動くと、管理者が気づく。</p>'}</div></div>`;
 }
 
-const nextStep = (s: Session) => (s.auth ? 'パスワードを入力して Enter。' : !here(s) ? '公開サイトとSNSを調べて、入り口を作る。' : here(s)!.host === 'www' ? '中のメモを読み、社内サーバーへ進む。' : '目的を果たす。点検の時刻に注意。');
+const nextStep = (s: Session) => (s.auth ? 'パスワードを入力する(言葉と数字を組み合わせる)。' : !here(s) ? '公開サイトとSNSを調べて、入り口を作る。' : here(s)!.host === 'www' ? '中のメモを読み、社内サーバーへ進む。' : '目的を果たす。点検の時刻に注意。');
 
 export function panelHtml(f: Field): string {
   const s = f.session;
@@ -159,13 +173,13 @@ export function panelHtml(f: Field): string {
     <h3>メモ</h3><textarea id="memo" rows="4" placeholder="推理のメモ(この案件が終わるまで残ります)">${esc(f.memo)}</textarea>
     ${btn('field-hint', '', `先輩に相談する(評価 −10)`, 'class="big"')}
     <div class="grid2">${btn('field-quit', '', '依頼を断る', 'class="danger"')}${btn('home', '', '中断してホーム')}</div>
-    <p class="note">Tabで補完、↑↓で打った行を呼び出せます。パスワードは半角小文字のローマ字です。登場する会社・人物・手口はすべて架空です。</p>`;
+    <p class="note">下のボタンで進められます。自分で打つときは、Tabで補完、↑↓で打った行を呼び出せます。パスワードは半角小文字のローマ字です。登場する会社・人物・手口はすべて架空です。</p>`;
 }
 
 export function menuHtml(saved: Field | null): string {
   const record = recordOf();
   const done = record.daily === today() ? `今日の最高評価: <b>${record.grade}</b>` : '今日の案件はまだ解いていません。';
-  return `<h2>潜入調査</h2><p>端末にコマンドを打って、会社を調べて入り込みます。<b>答えは画面に出ません。</b>社員の投稿や置き忘れたメモから推理してください。</p>
+  return `<h2>潜入調査</h2><p><b>ボタンを選ぶだけ</b>で、会社を調べて入り込みます(コマンドを打つこともできます)。<b>答えは画面に出ません。</b>社員の投稿や置き忘れたメモから推理してください。</p>
     <ul class="weak"><li>会社・社員・入り口・目的は、<b>案件ごとに変わる</b></li><li>管理者は生きています。騒ぐと<b>チャットで気づき、アカウントを止め</b>ます</li>
     <li>管理者は<b>決まった時刻に点検</b>に来ます。どこかに記録があります</li></ul>
     <p>${done} <small>通算 ${record.solved} 件解決</small></p>

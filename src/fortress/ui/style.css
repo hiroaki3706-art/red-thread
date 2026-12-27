@@ -328,9 +328,14 @@ body[data-danger="2"] main::after { box-shadow: inset 0 0 120px #ff5c6caa; anima
 body[data-screen="field"] #stage { flex: 0 0 auto; }
 body[data-screen="field"] #console { display: flex; flex: 1; height: auto; min-height: 220px; }
 #ps { white-space: nowrap; }
-#chips { display: flex; gap: 4px; overflow-x: auto; padding: 0 12px 6px; flex: none; }
-#chips:empty { display: none; }
-#chips button { flex: none; min-height: 28px; padding: 1px 8px; font: .8rem var(--mono); }
+#pad { flex: none; max-height: 55%; overflow: auto; padding: 4px 12px 8px; border-top: 1px solid var(--line); font-family: "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; }
+#pad:empty { display: none; }
+#pad.waiting { opacity: .45; }
+#pad h4 { margin: 6px 0 3px; font-size: .78rem; font-weight: 600; color: var(--muted); }
+#pad div { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+#pad button { min-height: 34px; padding: 3px 10px; font-size: .9rem; }
+#pad button[aria-pressed="true"] { border-color: var(--accent); background: #0f2a20; }
+#pad .toggle-input { margin: 8px 0 0 auto; min-height: 28px; font-size: .75rem; color: var(--muted); }
 .field-board { display: flex; flex-direction: column; gap: 8px; max-width: 880px; margin: 0 auto; }
 .field-status { display: flex; gap: 16px; align-items: center; font-family: var(--mono); white-space: nowrap; }
 .field-status b { color: var(--accent); }
@@ -349,4 +354,4 @@ body[data-screen="field"] #console { display: flex; flex: 1; height: auto; min-h
 .field-docs button { min-height: 28px; padding: 1px 8px; font-size: .8rem; }
 #memo { width: 100%; resize: vertical; font: .85rem var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
 .ransom.doc { color: var(--text); border-color: var(--line); max-height: 50vh; overflow: auto; }
-@media (max-height: 520px) { .field-chat { height: 2.8em; } .field-net li { padding: 2px; } .field-board { gap: 4px; } body[data-screen="field"] #console { min-height: 140px; } }
+@media (max-height: 520px) { .field-chat { height: 2.8em; } .field-net li { padding: 2px; } .field-board { gap: 4px; } body[data-screen="field"] #console { min-height: 140px; } .field-net, .field-chat { display: none; } #log { min-height: 3em; } #pad { max-height: 60%; } }
