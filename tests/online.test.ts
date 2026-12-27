@@ -8,7 +8,7 @@ describe('online messages', () => {
     expect(parseMessage({ t: 'request', name: 'kill', id: 'p-r' })).not.toBeNull();
     expect(parseMessage({ t: 'start', kind: 'versus', seed: 1, guestRole: null })).not.toBeNull();
     for (const bad of [null, 'kill', {}, { t: 'apply', name: 'format', id: '' }, { t: 'chat', text: 'a'.repeat(999) },
-      { t: 'plan', plan: { seed: 1, units: [] } }, { t: 'remote', op: 'constructor' }]) {
+      { t: 'heist', state: {}, guest: 'attacker' }, { t: 'move', move: { type: 'format' } }]) {
       expect(parseMessage(bad), JSON.stringify(bad)).toBeNull();
     }
   });

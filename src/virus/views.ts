@@ -6,8 +6,7 @@ import type { Design } from './maker/code';
 import { documents, type Timers } from './live/behaviors';
 import { CHAT_MAX, ROLE_NAMES, formatTime, type MatchKind, type Role } from './online/match';
 import { startupPath } from './console/run';
-import { remoteBlocked } from './duel/rules';
-import { duelHtml, duelResultHtml, type Duel } from './ui/duel';
+import { WIDE, defaultPoint, type Point } from './ui/desktop';
 import { btn, esc } from './ui/html';
 import { nameOf } from './rules';
 import { ALL_STAGES, GLOSSARY, STAGES } from './stages';
@@ -50,7 +49,8 @@ export interface OnlineInfo {
 
 /** 自作の問題を遊んでいる間の情報 */
 export interface MakerInfo {
-  design: Design;
+  /** 以前の「仕掛けを選ぶ」形式の設計。自作の問題では null */
+  design: Design | null;
   code: string;
   /** 作者が公開前に解いている */
   testing: boolean;
@@ -64,7 +64,9 @@ export interface View {
   daily: DailyInfo | null;
   online: OnlineInfo | null;
   maker: MakerInfo | null;
-  duel: Duel | null;
+  /** デスクトップで開いているウィンドウ（後ろほど手前） */
+  windows: string[];
+  positions: Record<string, Point>;
   /** コマンドプロンプトの表示内容 */
   console: string[];
   /** 勝手に動くウイルスの経過時間 */
@@ -94,7 +96,7 @@ const exists = (v: View, id: string) => !v.state.deleted.includes(id);
 const label = (v: View, f: VFile) => esc(nameOf(f, v.state.turns));
 const flag = (v: View, id: string) => (v.marks.has(id) ? '<span class="flag">⚑</span>' : '');
 
-const canOperate = (v: View) => v.online?.role !== 'analyst' && v.duel?.role !== 'attacker';
+const canOperate = (v: View) => v.online?.role !== 'analyst';
 const canInspect = (v: View) => v.online?.role !== 'operator';
 const icon = (name: string) => (name.endsWith('.exe') ? '⚙️' : name.endsWith('.dll') ? '🧩' : name.endsWith('.bat') ? '📜' : name.endsWith('.txt') ? '📄' : '📦');
 /** 見えるファイル。操作担当には正規ファイル一覧を渡さない */
@@ -172,16 +174,16 @@ function netHtml(v: View): string {
       <button name="op" value="suspend">一時停止</button><button name="op" value="resume">再開</button><button name="op" value="kill" class="danger">終了</button></form>` : ''}`;
 }
 
-function bodyHtml(v: View): string {
-  if (v.tab === 'net') return netHtml(v);
-  if (v.tab === 'cmd') {
+function bodyHtml(v: View, tab: Tab): string {
+  if (tab === 'net') return netHtml(v);
+  if (tab === 'cmd') {
     return `<div class="cmd"><pre data-console>${esc(['Microsoft Windows [Version 10.0.22631]', 'help と入力すると、使えるコマンドが出ます。', '', ...v.console].join('\n'))}</pre>
       <form data-cmd><span>C:\\Users\\night&gt;</span><input name="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="コマンド" maxlength="200"></form></div>`;
   }
-  if (v.tab === 'procs') return procsHtml(v);
-  if (v.tab === 'files') return filesHtml(v);
-  if (v.tab === 'startups') return startupsHtml(v);
-  if (v.tab === 'words') return `<dl class="words">${GLOSSARY.map(([term, text]) => `<dt>${term}</dt><dd>${text}</dd>`).join('')}</dl>`;
+  if (tab === 'procs') return procsHtml(v);
+  if (tab === 'files') return filesHtml(v);
+  if (tab === 'startups') return startupsHtml(v);
+  if (tab === 'words') return `<dl class="words">${GLOSSARY.map(([term, text]) => `<dt>${term}</dt><dd>${text}</dd>`).join('')}</dl>`;
   return `<ol class="log">${v.state.log.map((l) => `<li>${esc(l)}</li>`).join('')}</ol>`;
 }
 
@@ -192,11 +194,6 @@ function overlayHtml(v: View): string {
     return `<div class="overlay"><div class="dialog terminal" role="dialog"><h2>${esc(stage.title)}</h2>
       ${v.online?.role ? `<p>あなたは <b>${ROLE_NAMES[v.online.role]}</b> です。${v.online.role === 'analyst' ? 'ハッシュと正規ファイル一覧が見えます。操作は相手に頼んでください。' : '端末を操作できます。何が偽物かは相手に聞いてください。'}</p>` : ''}
       <p class="speech">&gt; ${esc(stage.greeting)}</p>${btn('begin', '', '調べ始める', 'class="primary"')}</div></div>`;
-  }
-  if (v.duel?.result) {
-    const ransom = !v.duel.result.cleared && v.duel.result.reason.includes('暗号化') ? ' ransom' : '';
-    const list = `<div class="explain"><h3>仕掛けの内訳</h3><ul>${stage.explain.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>`;
-    return `<div class="overlay"><div class="dialog${ransom}" role="dialog">${duelResultHtml(v.duel, list)}</div></div>`;
   }
   if (v.overlay === 'destroyed') {
     if (v.state.encrypted > 0 && v.message.includes('暗号化')) {
@@ -245,7 +242,6 @@ function dailyClear(v: View, daily: DailyInfo, explain: string): string {
 
 /** 章の選択。毎日版と対戦では、その情報になる */
 function chapterPicker(v: View): string {
-  if (v.duel) return `<span class="daily-head">⚔️ 対決｜${v.duel.role === 'attacker' ? '😈 仕掛けた側' : '🛠 解除する側'}</span>`;
   if (v.maker) return `<span class="daily-head">${v.maker.testing ? '🛠 テストプレイ' : '📨 投稿された感染'}</span>`;
   if (v.online) return `<span class="daily-head">${v.online.kind === 'coop' ? `🤝 協力｜${ROLE_NAMES[v.online.role as Role]}` : '⚔️ 対戦'}</span>`;
   if (v.daily) {
@@ -288,6 +284,28 @@ const WINDOW_TITLES: Record<Tab, string> = {
 const windowHtml = (tag: string, title: string, body: string) =>
   `<${tag} class="window"><div class="titlebar"><span>${title}</span><span aria-hidden="true">— ▢ ✕</span></div><div class="window-body">${body}</div></${tag}>`;
 
+const ICONS: Record<Tab, string> = { procs: '📊', files: '📁', startups: '🚀', net: '🌐', log: '📋', cmd: '⬛', words: '❓' };
+const EMPTY_PROPS = '<p class="empty">「調べる」か「開く」で、ファイルの詳細がここに出ます。</p>';
+
+/** 狭い画面はタブ、広い画面はアイコンとウィンドウ */
+function workspaceHtml(v: View, tabs: [Tab, string][], open: VFile | null): string {
+  const props = open ? properties(v, open) : EMPTY_PROPS;
+  if (!window.matchMedia(WIDE).matches) {
+    return `<nav>${tabs.map(([id, label]) => btn('tab', id, label, id === v.tab ? 'class="on"' : '')).join('')}</nav>
+      <main>${windowHtml('section', WINDOW_TITLES[v.tab], bodyHtml(v, v.tab))}${windowHtml('aside', 'プロパティ', props)}</main>`;
+  }
+  const icons = tabs.map(([id, label]) => btn('tab', id, `<span>${ICONS[id]}</span>${label.replace(/^(>_|❓) /, '')}`, 'class="desk-icon"')).join('');
+  const windows = v.windows.map((key, z) => {
+    const isProps = key === 'props';
+    if (isProps && !open) return '';
+    const at = v.positions[key] ?? (isProps ? { x: 600, y: 30 } : defaultPoint(Object.keys(WINDOW_TITLES).indexOf(key)));
+    return `<div class="window ${isProps ? 'props-window' : ''}" data-win="${key}" style="left:${at.x}px;top:${at.y}px;z-index:${z + 1}">
+      <div class="titlebar"><span>${isProps ? 'プロパティ' : WINDOW_TITLES[key as Tab]}</span>${btn('close-win', key, '✕', 'aria-label="閉じる"')}</div>
+      <div class="window-body" data-scroll="${key}">${isProps ? props : bodyHtml(v, key as Tab)}</div></div>`;
+  }).join('');
+  return `<div class="desktop"><div class="desk-icons">${icons}</div>${windows}</div>`;
+}
+
 /** ゲーム内の時刻。操作するたびに夜が更ける */
 export const clockText = (turns: number): string => {
   const minutes = 2 * 60 + 47 + turns;
@@ -303,18 +321,16 @@ export function pageHtml(v: View): string {
     : `<span class="tray-text">${v.state.online ? '🌐 接続中' : '⛔ 切断中'}</span>`;
   const retry = v.daily || v.online ? '最初からやり直す' : 'この章をやり直す';
   const buttons = [
-    v.online || v.duel ? '' : btn('hint', '', `💡 ヒント (${v.hintsShown}/${stage.hints.length})`, v.hintsShown >= stage.hints.length ? 'disabled' : ''),
-    canOperate(v) ? (v.duel ? '' : btn('restart', '', retry)) + btn('reboot', '', '🔄 再起動して確認', 'class="primary"') : '',
+    v.online ? '' : btn('hint', '', `💡 ヒント (${v.hintsShown}/${stage.hints.length})`, v.hintsShown >= stage.hints.length ? 'disabled' : ''),
+    canOperate(v) ? btn('restart', '', retry) + btn('reboot', '', '🔄 再起動して確認', 'class="primary"') : '',
   ];
   return `
     <header><div class="topbar">${chapterPicker(v)}</div>
       <h1>${esc(stage.title)}</h1><p>${esc(stage.brief)}</p>
       ${stage.limit === undefined ? '' : `<p class="limit">⏳ 残り操作 ${Math.max(0, stage.limit - v.state.turns)} 回</p>`}</header>
-    ${v.duel ? duelHtml(v.duel, v.state.online, v.duel.role === 'attacker' ? remoteBlocked(stage, v.state) : '', 0) : ''}${onlineHtml(v)}
+    ${onlineHtml(v)}
     ${v.voice ? `<p class="voice" role="status">&gt; ${esc(v.voice)}</p>` : ''}
-    <nav>${tabs.map(([id, label]) => btn('tab', id, label, id === v.tab ? 'class="on"' : '')).join('')}</nav>
-    <main>${windowHtml('section', WINDOW_TITLES[v.tab], bodyHtml(v))}
-      ${windowHtml('aside', 'プロパティ', open ? properties(v, open) : '<p class="empty">「調べる」か「開く」で、ファイルの詳細がここに出ます。</p>')}</main>
+    ${workspaceHtml(v, tabs, open)}
     <footer>
       <p class="message" role="status">${esc(v.message)}</p>
       <div class="row">${buttons.join('')}</div>

@@ -1,9 +1,9 @@
 // マイPC：コイン、トロフィー、設備、作った問題。
 export type UpgradeId = 'power' | 'cooling' | 'wall';
 export const UPGRADES: Record<UpgradeId, { icon: string; name: string; effect: (level: number) => string }> = {
-  power: { icon: '🧰', name: '攻撃ツール', effect: (l) => `仕掛けるときの予算 ${14 + l * 2}` },
-  cooling: { icon: '❄️', name: '冷却ファン', effect: (l) => `解除の制限時間 ${5 + l * 0.5}分` },
-  wall: { icon: '🛡', name: 'ファイアウォール', effect: (l) => `遠隔操作を受ける回数 ${3 - Math.min(l, 2)}回${l >= 3 ? '（次に使えるまで2倍）' : ''}` },
+  power: { icon: '🧰', name: '攻撃ツール', effect: (l) => `盗むときの送信速度 +${l * 10}%` },
+  cooling: { icon: '❄️', name: '冷却ファン', effect: (l) => `ファイルの暗号化にかかる時間 ${12 - l}秒` },
+  wall: { icon: '🛡', name: 'ファイアウォール', effect: (l) => `遮断を次に使えるまで ${8 - l}秒` },
 };
 export const MAX_LEVEL = 3;
 const COSTS = [100, 250, 500];

@@ -1,6 +1,5 @@
 // 協力と対戦の決まりごと。通信にも画面にも依存しない。
-import { isPlan, type Plan } from '../duel/plan';
-import { isRemoteOp, type RemoteOp } from '../duel/rules';
+import { isHeist, isMove, type Heist, type Move, type Side } from '../heist/engine';
 import { LIVE_NAMES, type LiveName } from '../live/behaviors';
 
 export type MatchKind = 'coop' | 'versus';
@@ -27,16 +26,10 @@ export type Message =
   | { t: 'live'; name: LiveName; id: string }
   | { t: 'mark'; id: string }
   | { t: 'chat'; text: string }
-  /** 対決：役を交代して次へ */
-  | { t: 'swap' }
-  /** 対決：仕掛ける側の設計図と、解除する側の制限時間 */
-  | { t: 'plan'; plan: Plan }
-  | { t: 'limit'; seconds: number }
-  /** 対決：遠隔操作の依頼（仕掛けた側 → 解除する側）と、実行された知らせ（逆向き） */
-  | { t: 'remote'; op: RemoteOp }
-  | { t: 'remoted'; op: RemoteOp }
-  /** 対決：解除する側が勝敗を知らせる */
-  | { t: 'result'; cleared: boolean; reason: string };
+  /** 攻防戦：ホストが進めた状態と、ゲストの担当 */
+  | { t: 'heist'; state: Heist; guest: Side }
+  /** 攻防戦：ゲストの操作 */
+  | { t: 'move'; move: Move };
 
 export const CHAT_MAX = 80;
 
@@ -52,11 +45,8 @@ export function parseMessage(raw: unknown): Message | null {
     || (m.t === 'mark' && str(m.id))
     || (m.t === 'chat' && str(m.text))
     || (m.t === 'live' && isLive(m.name) && str(m.id))
-    || m.t === 'swap'
-    || (m.t === 'plan' && isPlan(m.plan))
-    || (m.t === 'limit' && num(m.seconds))
-    || ((m.t === 'remote' || m.t === 'remoted') && isRemoteOp(m.op))
-    || (m.t === 'result' && typeof m.cleared === 'boolean' && str(m.reason));
+    || (m.t === 'heist' && isHeist(m.state) && (m.guest === 'attacker' || m.guest === 'defender'))
+    || (m.t === 'move' && isMove(m.move));
   return ok ? (raw as Message) : null;
 }
 

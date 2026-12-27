@@ -37,9 +37,9 @@ export function homeHtml(h: HomeInfo): string {
       ${card('daily', '', '📅', '本日の感染', `毎日1問。第${h.number}回`, h.cleared ? '✅ クリア済み' : h.streak > 0 ? `🔥 ${h.streak}日連続中` : '未挑戦')}
       ${card('story', 'easy', '📖', '物語（やさしい）', '操作を覚えながら進む8章', `${h.easy.done} / ${h.easy.total}章`)}
       ${card('story', 'hard', '🔥', '物語（むずかしい）', '新しい仕掛けの6章', `${h.hard.done} / ${h.hard.total}章`)}
-      ${card('lobby', 'versus', '⚔️', '対決', 'ウイルスを仕掛ける側と、解除する側')}
+      ${card('lobby', 'versus', '⚔️', '情報の攻防戦', '盗む側と守る側が、同時に動く')}
       ${card('lobby', 'coop', '🤝', '2人で協力', '調べる人と操作する人に分かれる')}
-      ${card('maker', '', '🛠', 'ウイルス工房', '問題を作って友だちに配る')}
+      ${card('maker', '', '🛠', 'ウイルス工房', '自分で考えた罠を作って配る')}
       ${card('base', '', '💻', 'マイPC', 'コインで設備を強化する')}
       ${card('practice', '', '🎲', '練習問題', '何問でも。記録は残りません')}
     </div>
@@ -51,15 +51,15 @@ export function lobbyHtml(l: Lobby): string {
   const coop = l.kind === 'coop';
   const about = coop
     ? '<p><b>調査担当</b>はハッシュや正規ファイル一覧を見られますが、操作できません。<b>操作担当</b>は操作できますが、ハッシュが見えません。話しながら進めてください（通話するか、画面内のチャットを使います）。</p>'
-    : '<p>片方がウイルスを<b>仕掛け</b>、もう片方が制限時間内に<b>解除</b>します。仕掛けた側は相手の様子を見ながら遠隔操作で邪魔できます。終わったら役を交代します。</p>';
+    : '<p>3分間、二人が<b>同時に</b>動きます。攻撃側は侵入して情報を盗み、防御側は見張って守ります。被害が40以上なら攻撃側の勝ちです。</p>';
   const body = l.step === 'waiting'
     ? `<p>この合言葉を相手に伝えてください。</p><p class="code">${esc(l.code)}</p>
        <div class="row center">${btn('copy-code', l.code, '合言葉をコピー', 'class="primary"')}</div><p>相手の参加を待っています…</p>`
     : l.step === 'joining' ? '<p>接続しています…</p>'
-      : `${coop ? '' : `<div class="row center">${btn('cpu', '', '🤖 CPUの仕掛けを解除する', 'class="primary"')}${btn('local', '', '👥 1台で交代して遊ぶ')}</div><p>2台で戦う場合（部屋を作った人が先に仕掛けます）：</p>`}<div class="row center">${btn('host', '', '部屋を作る', coop ? 'class="primary"' : '')}</div>
+      : `${coop ? '' : `<div class="row center">${btn('cpu', 'defender', '🛡 CPUから守る', 'class="primary"')}${btn('cpu', 'attacker', '😈 CPUから盗む', 'class="primary"')}</div><p>友だちと戦う場合（部屋を作った人が最初は防御側）：</p>`}<div class="row center">${btn('host', '', '部屋を作る', coop ? 'class="primary"' : '')}</div>
          <p>または、相手の合言葉を入力して参加します。</p>
          <form data-join class="row center"><input name="code" maxlength="${CODE_LENGTH}" placeholder="合言葉" aria-label="合言葉" autocomplete="off" autocapitalize="characters" required><button>参加する</button></form>`;
-  return `<div class="home"><h1 class="logo small">${coop ? '🤝 2人で協力' : '⚔️ 対決'}</h1>
+  return `<div class="home"><h1 class="logo small">${coop ? '🤝 2人で協力' : '⚔️ 情報の攻防戦'}</h1>
     <div class="window panel"><div class="titlebar">接続の準備</div><div class="window-body">${about}${body}
       <p class="error" role="alert">${esc(l.error)}</p>
       <p class="note">2台のブラウザを直接つなぎます（仲介に PeerJS の無料サーバーを使用）。接続する相手には、あなたのIPアドレスが伝わります。知っている人と遊んでください。</p></div></div>

@@ -40,7 +40,7 @@ pre { background: #fff; padding: 8px; white-space: pre-wrap; overflow-wrap: anyw
 .explain h3 { margin: 6px 0; font-size: 14px; }
 .explain ul { padding-left: 18px; margin: 6px 0; }
 .overlay { overflow-y: auto; align-items: safe center !important; }
-.overlay { position: fixed; inset: 0; background: #000a; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.overlay { position: fixed; z-index: 20; inset: 0; background: #000a; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .dialog { height: max-content; background: #c0c0c0; border: 2px solid; border-color: #ececec #404040 #404040 #ececec; padding: 20px; max-width: 440px; text-align: center; line-height: 1.7; }
 .dialog.bsod { background: #0000aa; color: #fff; }
 @media (max-width: 720px) { main { grid-template-columns: 1fr; } section { min-height: 0; } }
@@ -146,15 +146,38 @@ body[data-screen="game"] #app { padding-bottom: 64px; }
 .scam .window-body p { color: #a00000; }
 @media (max-width: 560px) { .usage { display: flex; margin-left: 0; width: 100%; justify-content: flex-start; } }
 
-/* 対決 */
+/* 攻防戦 */
 .clockline { margin-bottom: 4px; }
 .clockline b { font: 900 22px ui-monospace, monospace; }
-.online p { margin: 4px 0; }
+.online p { margin: 4px 0; min-height: 0; }
+.race { display: grid; grid-template-columns: 4em 1fr 7em; gap: 8px; align-items: center; }
+.race progress { accent-color: #ff3b5c; }
+.desk2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px; margin: 8px 0; align-items: start; }
+.heist .window-body { max-height: 320px; overflow: auto; }
+.heist li progress { width: 80px; }
+.heist button.on { background: #fff; font-weight: 800; }
+.list li.found { background: #ffd4d8; }
+
+/* 工房 */
 .panel.wide { max-width: 640px; }
-.unit { display: grid; gap: 6px; text-align: left; margin-bottom: 10px; background: #fff; }
-.unit label { display: block; }
-.unit select { width: 100%; }
-.over { color: #ff6b7a; }
+.unit { display: grid; gap: 6px; text-align: left; margin: 0 0 10px; background: #fff; min-width: 0; }
+.unit label { display: block; min-width: 0; }
+.unit label.inline { display: inline-block; }
+.unit select, .maker textarea { width: 100%; font: inherit; padding: 5px 8px; }
+
+/* デスクトップ */
+.desktop { position: relative; isolation: isolate; height: max(560px, calc(100vh - 200px)); overflow: hidden; background: linear-gradient(160deg, #0b4a8f, #06203f); border: 2px solid #000; }
+.desk-icons { display: flex; flex-direction: column; gap: 6px; padding: 8px; width: 100px; }
+.desk-icon { display: flex; flex-direction: column; align-items: center; background: none; border: 1px solid transparent; color: #fff; font-size: 11px; padding: 4px 2px; text-shadow: 1px 1px 2px #000; }
+.desk-icon span { font-size: 24px; }
+.desk-icon:hover, .desk-icon:focus-visible { background: #ffffff22; border-color: #ffffff55; }
+.desktop > .window { position: absolute; width: 500px; display: flex; flex-direction: column; max-height: 82%; box-shadow: 4px 6px 18px #0008; resize: both; overflow: hidden; }
+.desktop > .props-window { width: 340px; }
+.desktop .titlebar { cursor: move; user-select: none; touch-action: none; }
+.desktop .titlebar button { padding: 0 6px; font-size: 11px; }
+.desktop .window-body { overflow: auto; }
+.desktop .usage { min-width: 0; }
+body[data-screen="game"] #app:has(.desktop) { max-width: 1180px; }
 
 /* 本物らしさ */
 .cmd { background: #0c0c0c; color: #ccc; font: 12px/1.5 ui-monospace, Menlo, monospace; padding: 8px; }
@@ -175,3 +198,14 @@ body[data-screen="game"] #app { padding-bottom: 64px; }
 .maker input:not([type="checkbox"]) { width: 100%; }
 .part { display: block; line-height: 1.8; }
 .part small { margin-left: 8px; }
+@media (min-width: 900px) {
+  body[data-screen="game"] footer { position: sticky; bottom: 44px; z-index: 9; }
+  .desktop { height: max(440px, calc(100vh - 270px)); }
+}
+.jumps { display: none; }
+@media (max-width: 899px) {
+  .heist .online { position: sticky; top: 0; z-index: 9; background: #000e; }
+  .heist .window { scroll-margin-top: 170px; }
+  .jumps { display: flex; gap: 4px; overflow-x: auto; margin-top: 4px; }
+  .jumps button { flex: none; padding: 6px 10px; }
+}
