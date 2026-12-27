@@ -1,6 +1,6 @@
 // ハッキングの進行。乱数は使わないので、サーバーが同じ操作列から同じ結果を出せる。
 import { leakOf, profileOf, puzzleFor, serviceOf, lureOf, type Puzzle } from './puzzle';
-import { HOST_IDS, INTERNET_FACING, type ControlId, type HostId, type RealHost, type ToolId } from './content';
+import { CONTROL_IDS, HOST_IDS, INTERNET_FACING, REAL_HOSTS, type ControlId, type HostId, type RealHost, type ToolId } from './content';
 import { GRADES, conditionOf, worldOf, type World } from './world';
 import { unlockLevel } from './progress';
 
@@ -65,6 +65,12 @@ export interface Battle {
   isolated: HostId[];
 }
 export interface Options { grade?: number; level?: number }
+
+export const emptyDefense = (): Defense => ({
+  patch: Object.fromEntries(REAL_HOSTS.map((h) => [h, 0])) as Record<RealHost, number>,
+  password: Object.fromEntries(REAL_HOSTS.map((h) => [h, 0])) as Record<RealHost, number>,
+  controls: Object.fromEntries(CONTROL_IDS.map((c) => [c, 0])) as Record<ControlId, number>,
+});
 
 export interface Line { kind: 'cmd' | 'ok' | 'fail' | 'info' | 'alert' | 'soc'; text: string }
 

@@ -1,5 +1,5 @@
 // 緊急対応: 自社が攻撃されている最中に、ログを読んで手を打つ。
-import { act, createBattle, type Action, type ActionId, type Battle, type Defense, type Tools } from './battle';
+import { ACTIONS, act, createBattle, succeeds, type Action, type ActionId, type Battle, type Defense, type Tools } from './battle';
 import { INTERNET_FACING, type HostId } from './content';
 import { solveFrom } from './solver';
 
@@ -7,7 +7,7 @@ export const RESPONSES = {
   inspect: { name: '調査する', role: '乗っ取られているか確かめる', impact: 0 },
   clean: { name: '駆除する', role: '侵入者を追い出す。穴が残っていればまた来る', impact: 10 },
   isolate: { name: '隔離する', role: '回線を抜く。確実だが業務が止まる', impact: 25 },
-  patch: { name: '緊急パッチ', role: '脆弱性の穴をふさぐ', impact: 5 },
+  patch: { name: '緊急パッチ', role: '穴をふさぐ。場所に応じてWAF・メール遮断・端末監視も入れる', impact: 5 },
   reset: { name: 'パスワード再設定', role: '盗まれた認証情報を無効にする', impact: 8 },
   block: { name: '攻撃元IPを遮断', role: '相手が回線を変えるまで止まる(2回まで)', impact: 0 },
 } as const;
@@ -15,9 +15,8 @@ export type ResponseId = keyof typeof RESPONSES;
 export const RESPONSE_IDS = Object.keys(RESPONSES) as ResponseId[];
 
 export const MAX_TURNS = 16;
-/** 業務影響がこれ以下ならS。DBを抜くだけ(50)のような止め方はBどまり */
-const LIGHT_IMPACT = 30;
-const HEAVY_IMPACT = 50;
+/** 隔離せず、業務影響がこれ以下ならS */
+const LIGHT_IMPACT = 45;
 export type Grade = 'S' | 'A' | 'B' | 'C';
 
 export interface Incident {
@@ -33,6 +32,14 @@ export interface Incident {
   over: Grade | null;
   /** 攻撃者が考えている手順。守りが変わったら考え直す */
   plan: Action[] | null;
+  /** 通信ログに最後に現れた機器。守る側にも見える */
+  last: { host: HostId; turn: number } | null;
+  /** 調査した機器と、その時の経過 */
+  checked: Partial<Record<HostId, number>>;
+  /** 駆除した回数。何度も入られるなら、パスワードを疑う */
+  cleaned: Partial<Record<HostId, number>>;
+  /** 終了後の報告書に使う、攻撃者の実際の手順 */
+  history: { turn: number; type: ActionId; host: HostId; ok: boolean }[];
 }
 
 export interface LogLine { kind: 'info' | 'ok' | 'fail' | 'alert' | 'soc'; text: string }
@@ -40,7 +47,7 @@ export interface LogLine { kind: 'info' | 'ok' | 'fail' | 'alert' | 'soc'; text:
 export function startIncident(defense: Defense, tools: Tools, seed: number): Incident {
   const battle = createBattle(structuredClone(defense), tools, seed);
   battle.zerodays = 0;
-  return { battle, turn: 0, impact: 0, blocks: 2, stunned: 0, idle: 0, known: {}, source: '198.51.100.23', over: null, plan: null };
+  return { battle, turn: 0, impact: 0, blocks: 2, stunned: 0, idle: 0, known: {}, source: '198.51.100.23', over: null, plan: null, last: null, checked: {}, cleaned: {}, history: [] };
 }
 
 const stamp = (turn: number) => `02:${String(13 + Math.floor((turn * 41) / 60)).padStart(2, '0')}:${String((turn * 41) % 60).padStart(2, '0')}`;
@@ -49,10 +56,13 @@ const SIGNS: Partial<Record<ActionId, string>> = {
   sqli: 'WebアプリがDBから大量の行を返した', privesc: '一般ユーザーが管理者権限を取得', creds: '認証情報の保管領域が読み出された', login: '深夜の管理者ログイン', exfil: '外部への大量送信',
 };
 
+/** 顧客向けの機器を抜く、または2台以上抜くと、業務が止まったとみなす */
+const halted = (b: Battle) => b.isolated.includes('db') || b.isolated.includes('web') || b.isolated.length >= 2;
+
 function finishIfDone(i: Incident): void {
   const b = i.battle;
   if (b.taken.includes('db')) i.over = 'C';
-  else if (i.turn >= MAX_TURNS || (i.idle >= 2 && !Object.values(b.access).some(Boolean))) i.over = b.taken.length || i.impact >= HEAVY_IMPACT ? 'B' : i.impact <= LIGHT_IMPACT ? 'S' : 'A';
+  else if (i.turn >= MAX_TURNS || (i.idle >= 2 && !Object.values(b.access).some(Boolean))) i.over = b.taken.length || halted(b) ? 'B' : !b.isolated.length && i.impact <= LIGHT_IMPACT ? 'S' : 'A';
 }
 
 /** 攻撃者が1手進める。守りが変わると、次の手を考え直す */
@@ -77,6 +87,8 @@ export function attackerTurn(i: Incident): LogLine[] {
     return [{ kind: 'ok', text: `${at} fw01 DROP SRC=${i.source} 不正な接続を拒否(攻撃者は手詰まりの様子)` }];
   }
   i.idle = 0;
+  i.history.push({ turn: i.turn, type: move.type, host: move.host, ok: succeeds(b, move) });
+  i.last = { host: move.host, turn: i.turn };
   act(b, move);
   const host = b.world.hosts[move.host];
   const watch = ['scan', 'exploit', 'crack', 'phish', 'sqli'].includes(move.type) ? b.defense.controls.ids : b.defense.controls.edr;
@@ -89,6 +101,8 @@ export function attackerTurn(i: Incident): LogLine[] {
     if (watch > 1 && b.access[move.host]) i.known[move.host] = b.access[move.host];
   }
   if (move.type === 'exfil') i.known[move.host] = 2;
+  const from = move.type === 'exfil' ? '外へ向けて通信しています。持ち出しです' : outside ? '外の攻撃者からの通信です' : '社内の別の機器からの通信です。中に入られています';
+  lines.push({ kind: 'soc', text: `  → 「${host.name}」: ${from}` });
   finishIfDone(i);
   return lines;
 }
@@ -112,12 +126,14 @@ export function respond(i: Incident, id: ResponseId, host: HostId): { error: str
     case 'inspect': {
       const level = b.access[host];
       i.known[host] = level;
+      i.checked[host] = i.turn;
       return done(level ? 'alert' : 'ok', level ? `${h.domain}: 不審なプロセスを発見(${level === 2 ? '管理者' : '一般'}権限が奪われています)` : `${h.domain}: 異常は見つかりません`);
     }
     case 'clean': {
       const had = b.access[host] > 0;
       b.access[host] = 0;
       i.known[host] = 0;
+      if (had) i.cleaned[host] = (i.cleaned[host] ?? 0) + 1;
       return done(had ? 'ok' : 'info', had ? `${h.domain}: 侵入者のプロセスを駆除しました` : `${h.domain}: 駆除するものはありませんでした`);
     }
     case 'isolate':
@@ -128,7 +144,14 @@ export function respond(i: Incident, id: ResponseId, host: HostId): { error: str
     case 'patch':
       if (host === 'decoy') return no('その機器にはパッチがありません。');
       b.defense.patch[host] = 3;
-      return done('ok', `${h.domain} に緊急パッチを適用しました`);
+      {
+        const extra = host === 'web' ? 'WAF' : host === 'mail' || host === 'pc' ? 'メール遮断ルール' : '';
+        if (host === 'web') b.defense.controls.waf = 3;
+        if (host === 'mail' || host === 'pc') b.defense.controls.mailfilter = 3;
+        if (host === 'pc' || host === 'file' || host === 'admin') b.defense.controls.edr = 3;
+        const edr = host === 'pc' || host === 'file' || host === 'admin' ? '端末監視' : '';
+        return done('ok', `${h.domain} に緊急パッチを適用しました${[extra, edr].filter(Boolean).map((x) => ` + ${x}`).join('')}`);
+      }
     case 'reset':
       if (host === 'decoy') return no('その機器にはアカウントがありません。');
       b.defense.password[host] = 3;
@@ -144,4 +167,50 @@ export function respond(i: Incident, id: ResponseId, host: HostId): { error: str
         return done('ok', `${old} を遮断しました`);
       }
   }
+}
+
+export interface Advice { id: ResponseId | 'wait'; host: HostId; reason: string }
+
+/** 先輩の助言。画面に出ている情報(通信先と調査結果)だけから、次の一手を決める */
+export function advise(i: Incident): Advice {
+  const b = i.battle;
+  const name = (h: HostId) => `「${b.world.hosts[h].name}」`;
+  const open = (h: HostId) => !b.isolated.includes(h);
+  const patched = (h: HostId) => h === 'decoy' || b.defense.patch[h] >= 3;
+  const locked = (h: HostId) => h === 'decoy' || b.defense.password[h] >= 3;
+  if ((i.known.db ?? 0) > 0 && open('db')) return { id: 'isolate', host: 'db', reason: `一番大事な${name('db')}に入られています。迷わず回線を抜きます。` };
+  const owned = (Object.keys(i.known) as HostId[]).find((h) => (i.known[h] ?? 0) > 0 && open(h));
+  if (owned) {
+    if (i.blocks && !i.stunned) return { id: 'block', host: owned, reason: `${name(owned)}が乗っ取られています。まず攻撃元を遮断して、直す時間を稼ぎます。` };
+    if (!patched(owned)) return { id: 'patch', host: owned, reason: `追い出す前に、${name(owned)}の入口をふさぎます。` };
+    if (i.cleaned[owned] && !locked(owned)) return { id: 'reset', host: owned, reason: `また入られました。${name(owned)}のパスワードが破られているようです。変えます。` };
+    return { id: 'clean', host: owned, reason: `入口はふさいだので、${name(owned)}から侵入者を追い出します。` };
+  }
+  const target = i.last?.host;
+  // 外に面した機器は、調べるより先にふさぐ。下見の次には攻撃が来る
+  if (target && open(target) && INTERNET_FACING.includes(target) && !patched(target)) return { id: 'patch', host: target, reason: `外から${name(target)}が触られています。攻撃される前に穴をふさぎます。` };
+  // 一度でも入られたら、次の踏み台になるDBの手前を先に固める
+  const intruded = Object.keys(i.checked).length > 0 && i.history.some((h) => h.ok && h.type !== 'scan');
+  if (intruded && i.blocks && !i.stunned && open('file') && !(patched('file') && locked('file'))) return { id: 'block', host: 'file', reason: `中に入られました。もう一度遮断して、${name('db')}の手前を固める時間を作ります。` };
+  if (intruded && open('file') && !patched('file')) return { id: 'patch', host: 'file', reason: `中に入られました。次に狙われやすい、${name('db')}の手前の${name('file')}を固めます。` };
+  if (intruded && open('file') && !locked('file')) return { id: 'reset', host: 'file', reason: `${name('file')}のパスワードも変えて、総当たりを防ぎます。` };
+  if (target && open(target) && INTERNET_FACING.includes(target) && !locked(target)) return { id: 'reset', host: target, reason: `${name(target)}はパスワードの総当たりも来ます。変えておきます。` };
+  if (target && open(target)) {
+    const seen = i.checked[target];
+    if (seen !== undefined && seen < (i.last?.turn ?? 0) && !patched(target)) return { id: 'patch', host: target, reason: `${name(target)}はまだ狙われています。穴をふさぎます。` };
+    if ((seen ?? -1) < (i.last?.turn ?? 0)) return { id: 'inspect', host: target, reason: `ログに${name(target)}への通信が出ています。乗っ取られていないか確かめます。` };
+  }
+  if (!locked('db') && open('db')) return { id: 'reset', host: 'db', reason: `今のうちに${name('db')}のパスワードを変えて、盗まれても使えないようにします。` };
+  if (target && open(target) && !patched(target)) return { id: 'patch', host: target, reason: `${name(target)}は無事でした。狙われているので先に穴をふさぎます。` };
+  return { id: 'wait', host: target ?? 'pc', reason: '打つべき手は打ちました。ログを見て、次の通信を待ちます。' };
+}
+
+/** 報告書の1行。何をされて、どうすれば止められたか */
+export function reportLine(i: Incident, step: Incident['history'][number]): string {
+  const stop: Partial<Record<ActionId, string>> = {
+    scan: '下見の段階。ここで気づけば先回りできる', exploit: '緊急パッチで防げる', crack: 'パスワード再設定で防げる', phish: 'メール遮断(メールか社員PCにパッチ)で防げる',
+    sqli: 'WAF(Webサーバーにパッチ)で防げる', privesc: '端末監視(社内の機器にパッチ)で防げる', creds: '乗っ取られた機器を駆除すれば防げる',
+    login: 'パスワード再設定で盗まれた情報が無効になる', exfil: '隔離で止められる',
+  };
+  return `${stamp(step.turn).slice(0, 5)} ${i.battle.world.hosts[step.host].name}に${ACTIONS[step.type].name}(${step.ok ? '成功された' : '失敗した'}) — ${stop[step.type] ?? '監視で気づく'}`;
 }

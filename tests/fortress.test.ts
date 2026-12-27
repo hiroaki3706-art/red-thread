@@ -2,14 +2,26 @@ import { describe, expect, it } from 'vitest';
 import { act, blocked, createBattle, puzzleOf, resultOf, simulate, succeeds, type Action } from '../src/fortress/game/battle';
 import { npcAttack, npcPlayer } from '../src/fortress/game/npc';
 import { puzzleFor } from '../src/fortress/game/puzzle';
-import { attackerTurn, respond, startIncident, type Incident } from '../src/fortress/game/incident';
+import { advise, attackerTurn, respond, startIncident, type Incident } from '../src/fortress/game/incident';
 import { raidTerms } from '../src/fortress/game/terms';
 import { RANKED_BUDGET, RANKED_TOOLS, layoutPoints, ratingChange } from '../src/fortress/game/ranked';
-import { apply, income, isActions, isCommand, newPlayer, outcomeOf, refresh, settleDefender, targetOf } from '../src/fortress/game/rules';
+import { apply, income, missionBoard, isActions, isCommand, newPlayer, outcomeOf, refresh, settleDefender, targetOf } from '../src/fortress/game/rules';
 import { solve } from '../src/fortress/game/solver';
+import { CHAPTERS, storyClears } from '../src/fortress/game/story';
+import { dailyFor, weekOf } from '../src/fortress/game/missions';
 import { localBackend } from '../src/fortress/net/local';
 
 const player = () => newPlayer('p', 'name', 0);
+/** 助言どおりに対応し続ける */
+function follow(i: Incident): Incident {
+  attackerTurn(i);
+  for (let n = 0; n < 60 && !i.over; n++) {
+    const a = advise(i);
+    if (a.id !== 'wait') respond(i, a.id, a.host);
+    if (!i.over) attackerTurn(i);
+  }
+  return i;
+}
 const start = () => createBattle(player().defense, player().tools);
 /** "type:host" の並びを、正しい選択を付けた操作にする */
 const run = (actions: string) => actions.split(' ').map((a) => {
@@ -228,5 +240,76 @@ describe('ランク戦の初期配置', () => {
     const layout = newPlayer('p', 'テスト', 0).layout;
     expect(layoutPoints(layout)).toBeLessThanOrEqual(RANKED_BUDGET);
     for (const seed of [0, 1, 2]) expect(solve(layout, RANKED_TOOLS, 0, seed).some((a) => a.type === 'exfil')).toBe(false);
+  });
+});
+
+describe('ストーリー', () => {
+  const run = (index: number) => {
+    const c = CHAPTERS[index];
+    return solve(c.defense, c.tools, 0, c.seed);
+  };
+  /** 第1章の目標どおり、ファイルサーバーの文書だけを持ち出す手順 */
+  const firstJob = (): Action[] => {
+    const c = CHAPTERS[0];
+    const b = createBattle(c.defense, c.tools, c.seed);
+    return ['phish:pc', 'scan:file', 'exploit:file', 'privesc:file', 'exfil:file'].map((key) => {
+      const [type, host] = key.split(':') as [Action['type'], Action['host']];
+      const action = { type, host, choice: puzzleOf(b, { type, host })?.answer };
+      expect(act(b, action).error).toBe('');
+      return action;
+    });
+  };
+  it('攻める章は、どれもゼロデイなしで合格できる', () => {
+    expect(storyClears(CHAPTERS[0], firstJob())).toBe(true);
+    expect(storyClears(CHAPTERS[2], run(2))).toBe(true);
+    expect(storyClears(CHAPTERS[4], run(4))).toBe(true);
+  });
+  it('守る章は、助言どおりなら合格し、何もしないと負ける', () => {
+    for (const c of CHAPTERS.filter((x) => x.kind === 'defend')) {
+      expect(c.grades).toContain(follow(startIncident(c.defense, c.tools, c.seed)).over);
+      const idle = startIncident(c.defense, c.tools, c.seed);
+      while (!idle.over) attackerTurn(idle);
+      expect(idle.over).toBe('C');
+    }
+  }, 30_000);
+  it('章は順番に進み、報酬は一度だけ。合格の証拠がなければ払わない', () => {
+    let p = player();
+    expect(apply(p, { type: 'story', chapter: 0, actions: [] }, 0).error).not.toBe('');
+    expect(apply(p, { type: 'story', chapter: 1, grade: 'S' }, 0).error).not.toBe('');
+    const first = CHAPTERS[0];
+    const actions = firstJob();
+    p = apply(p, { type: 'story', chapter: 0, actions }, 0).player;
+    expect([p.story, p.coins]).toEqual([1, 500 + first.reward.coins]);
+    expect(apply(p, { type: 'story', chapter: 0, actions }, 0).error).not.toBe('');
+  });
+});
+
+describe('緊急対応の助言', () => {
+  it('どの業種でも、従えば情報を漏らさず守れる', () => {
+    for (const seed of [0, 1013, 2026]) {
+      const done = follow(startIncident(player().defense, { ...player().tools, exploit: 2, crack: 2, phish: 2, sqli: 2, privesc: 2 }, seed));
+      expect(done.over).toBe('A');
+      expect(done.battle.taken).toEqual([]);
+    }
+  }, 30_000);
+});
+
+describe('依頼', () => {
+  it('日替わりは日付で決まる4件、週替わりは3件', () => {
+    expect(dailyFor('2026-12-27')).toEqual(dailyFor('2026-12-27'));
+    expect(new Set(dailyFor('2026-12-28').map((m) => m.id)).size).toBe(4);
+    expect(missionBoard(player())).toHaveLength(7);
+    expect(weekOf('2026-12-27')).toBe('2026-12-21');
+    expect(weekOf('2026-12-28')).toBe('2026-12-28');
+  });
+  it('週の進み具合は日をまたいでも残り、週が変わると消える', () => {
+    const day = 86_400_000;
+    const monday = Date.UTC(2026, 11, 21, 3);
+    const p = { ...newPlayer('p', 'n', monday), weekly: { week: '2026-12-21', progress: { raid: 10 }, claimed: [] } };
+    expect(refresh(p, monday + 2 * day).weekly.progress.raid).toBe(10);
+    expect(refresh(p, monday + 7 * day).weekly.progress.raid).toBeUndefined();
+    const got = apply(p, { type: 'claim', mission: 'w-raid' }, monday + day);
+    expect(got.error).toBe('');
+    expect(apply(got.player, { type: 'claim', mission: 'w-raid' }, monday + day).error).not.toBe('');
   });
 });

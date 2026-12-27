@@ -1,10 +1,12 @@
 // プレイヤーの持ち物と、できる操作。端末内でもサーバーでも同じ決まりを使う。
-import { ACTION_IDS, MAX_ACTIONS, type Action, type Defense, type Result, type Tools } from './battle';
+import { ACTION_IDS, MAX_ACTIONS, emptyDefense, type Action, type Defense, type Result, type Tools } from './battle';
 import { CONTROL_IDS, HOST_IDS, MAX_LEVEL, REAL_HOSTS, TOOL_IDS, type ControlId, type RealHost, type ToolId } from './content';
 import { makeName } from './league';
 import { MAX_OPTIONS } from './puzzle';
 import { RANKED_BUDGET, START_RATING, layoutPoints, ratingChange, seasonOf, stepOf } from './ranked';
 import { unlockLevel, levelOf } from './progress';
+import { WEEKLY, dailyFor, weekOf, type Mission, type MissionEvent } from './missions';
+import { CHAPTERS, storyClears } from './story';
 import type { Grade } from './incident';
 
 export interface Player {
@@ -27,24 +29,36 @@ export interface Player {
   daily: Daily;
   tutorialDone: boolean;
   xp: number;
+  weekly: Weekly;
+  /** クリアしたストーリーの章の数 */
+  story: number;
 }
 
 export type Mode = 'casual' | 'ranked';
 export interface Stats { raids: number; wins: number; stars: number; perfect: number; defended: number; breached: number; incidentS: number }
-export interface Daily { day: string; progress: Record<MissionId, number>; claimed: MissionId[]; incidents: number }
+export interface Daily { day: string; progress: Partial<Record<MissionEvent, number>>; claimed: string[]; incidents: number }
+export interface Weekly { week: string; progress: Partial<Record<MissionEvent, number>>; claimed: string[] }
 
-export const MISSIONS = {
-  raid: { name: '侵入を2回成功させる', goal: 2, reward: 150 },
-  quiet: { name: '追跡度50%未満で成功する', goal: 1, reward: 200 },
-  ranked: { name: 'ランク戦を2回戦う', goal: 2, reward: 150 },
-} as const;
-export type MissionId = keyof typeof MISSIONS;
-export const MISSION_IDS = Object.keys(MISSIONS) as MissionId[];
 export const TUTORIAL_REWARD = 300;
 const DEFEND_REWARD = 40;
 
 const dayOf = (now: number) => new Date(now + 9 * 3_600_000).toISOString().slice(0, 10);
-const freshDaily = (day: string): Daily => ({ day, progress: { raid: 0, quiet: 0, ranked: 0 }, claimed: [], incidents: 0 });
+const freshDaily = (day: string): Daily => ({ day, progress: {}, claimed: [], incidents: 0 });
+const freshWeekly = (day: string): Weekly => ({ week: weekOf(day), progress: {}, claimed: [] });
+
+/** 今日と今週の依頼と、その進み具合 */
+export function missionBoard(p: Player): { mission: Mission; done: number; claimed: boolean; weekly: boolean }[] {
+  const row = (mission: Mission, weekly: boolean) => {
+    const box = weekly ? p.weekly : p.daily;
+    return { mission, weekly, done: Math.min(mission.goal, box.progress[mission.on] ?? 0), claimed: box.claimed.includes(mission.id) };
+  };
+  return [...dailyFor(p.daily.day).map((m) => row(m, false)), ...WEEKLY.map((m) => row(m, true))];
+}
+
+function note(p: Player, event: MissionEvent): void {
+  p.daily.progress[event] = (p.daily.progress[event] ?? 0) + 1;
+  p.weekly.progress[event] = (p.weekly.progress[event] ?? 0) + 1;
+}
 export const INCIDENT_REWARDS: Record<Grade, { coins: number; xp: number }> = { S: { coins: 200, xp: 120 }, A: { coins: 150, xp: 90 }, B: { coins: 80, xp: 60 }, C: { coins: 30, xp: 40 } };
 export const INCIDENT_PER_DAY = 3;
 const TUTORIAL_XP = 100;
@@ -56,7 +70,8 @@ export type Command =
   | { type: 'collect' }
   | { type: 'rename' }
   | { type: 'layout'; key: string; delta: 1 | -1 }
-  | { type: 'claim'; mission: MissionId }
+  | { type: 'claim'; mission: string }
+  | { type: 'story'; chapter: number; actions?: Action[]; grade?: Grade }
   | { type: 'tutorial' }
   | { type: 'incident'; grade: Grade };
 
@@ -75,11 +90,7 @@ export const points = (d: Defense): number =>
 export const income = (p: Player, now: number): number =>
   Math.floor(Math.min(INCOME_CAP_HOURS, Math.max(0, now - p.collectedAt) / HOUR) * INCOME_PER_HOUR * (1 + points(p.defense) / 12));
 
-export const emptyDefense = (): Defense => ({
-  patch: Object.fromEntries(REAL_HOSTS.map((h) => [h, 0])) as Record<RealHost, number>,
-  password: Object.fromEntries(REAL_HOSTS.map((h) => [h, 0])) as Record<RealHost, number>,
-  controls: Object.fromEntries(CONTROL_IDS.map((c) => [c, 0])) as Record<ControlId, number>,
-});
+export { emptyDefense };
 
 export function newPlayer(id: string, name: string, now: number): Player {
   const defense = emptyDefense();
@@ -91,7 +102,7 @@ export function newPlayer(id: string, name: string, now: number): Player {
     tools: Object.fromEntries(TOOL_IDS.map((t) => [t, 1])) as Tools,
     collectedAt: now, shieldUntil: 0,
     season: seasonOf(now), rating: START_RATING, rankedPlayed: 0, layout: startLayout(),
-    stats: { raids: 0, wins: 0, stars: 0, perfect: 0, defended: 0, breached: 0, incidentS: 0 }, daily: freshDaily(dayOf(now)), tutorialDone: false, xp: 0,
+    stats: { raids: 0, wins: 0, stars: 0, perfect: 0, defended: 0, breached: 0, incidentS: 0 }, daily: freshDaily(dayOf(now)), tutorialDone: false, xp: 0, weekly: freshWeekly(dayOf(now)), story: 0,
   };
 }
 
@@ -107,7 +118,7 @@ function startLayout(): Defense {
 /** 古い保存データに項目を足し、日付やシーズンが変わっていれば区切る */
 export function refresh(saved: Player, now: number): Player {
   const fresh = newPlayer(saved.id, saved.name, now);
-  const p: Player = { ...fresh, ...saved, stats: { ...fresh.stats, ...saved.stats }, daily: { ...fresh.daily, ...saved.daily }, layout: structuredClone(saved.layout ?? fresh.layout) };
+  const p: Player = { ...fresh, ...saved, stats: { ...fresh.stats, ...saved.stats }, daily: { ...fresh.daily, ...saved.daily }, weekly: structuredClone(saved.weekly ?? fresh.weekly), layout: structuredClone(saved.layout ?? fresh.layout) };
   // レベル導入前から遊んでいる人は、戦った回数の分だけ経験値を持って始める
   if (saved.xp === undefined) p.xp = (saved.stats?.raids ?? 0) * 60 + (saved.tutorialDone ? TUTORIAL_XP : 0);
   for (const key of LAYOUT_KEYS) {
@@ -116,6 +127,7 @@ export function refresh(saved: Player, now: number): Player {
     if (stepOf(key) === 2) values[name] = values[name] >= 2 ? 2 : 0;
   }
   if (p.daily.day !== dayOf(now)) p.daily = freshDaily(dayOf(now));
+  if (p.weekly.week !== weekOf(dayOf(now))) p.weekly = freshWeekly(dayOf(now));
   if (p.season !== seasonOf(now)) {
     p.season = seasonOf(now);
     p.rating = Math.round((p.rating + START_RATING) / 2);
@@ -141,21 +153,22 @@ export function apply(player: Player, command: Command, now: number): { player: 
   switch (command.type) {
     case 'harden': {
       const { host, stat } = command;
-      error = buy(defenseCost(p.defense[stat][host]), () => p.defense[stat][host]++);
+      error = buy(defenseCost(p.defense[stat][host]), () => { p.defense[stat][host]++; note(p, 'upgrade'); });
       break;
     }
     case 'control':
-      error = buy(defenseCost(p.defense.controls[command.control]), () => p.defense.controls[command.control]++);
+      error = buy(defenseCost(p.defense.controls[command.control]), () => { p.defense.controls[command.control]++; note(p, 'upgrade'); });
       break;
     case 'tool':
       if (p.tools[command.tool] >= 2 && levelOf(p.xp) < unlockLevel('tool3')) return no(`Lv3の道具はレベル${unlockLevel('tool3')}で解放されます。`);
-      error = buy(toolCost(p.tools[command.tool]), () => p.tools[command.tool]++);
+      error = buy(toolCost(p.tools[command.tool]), () => { p.tools[command.tool]++; note(p, 'upgrade'); });
       break;
     case 'collect': {
       const gain = income(p, now);
       if (!gain) return no('まだ受け取れる収益がありません。');
       p.coins += gain;
       p.collectedAt = now;
+      note(p, 'collect');
       break;
     }
     case 'rename':
@@ -171,11 +184,24 @@ export function apply(player: Player, command: Command, now: number): { player: 
       break;
     }
     case 'claim': {
-      const mission = MISSIONS[command.mission];
-      if (p.daily.claimed.includes(command.mission)) return no('受取済みです。');
-      if (p.daily.progress[command.mission] < mission.goal) return no('まだ達成していません。');
-      p.daily.claimed.push(command.mission);
-      p.coins += mission.reward;
+      const found = missionBoard(p).find((r) => r.mission.id === command.mission);
+      if (!found) return no('その依頼は今は出ていません。');
+      if (found.claimed) return no('受取済みです。');
+      if (found.done < found.mission.goal) return no('まだ達成していません。');
+      (found.weekly ? p.weekly : p.daily).claimed.push(command.mission);
+      p.coins += found.mission.coins;
+      p.xp += found.mission.xp;
+      break;
+    }
+    case 'story': {
+      const chapter = CHAPTERS[command.chapter];
+      if (!chapter || command.chapter > p.story) return no('前の章を先にクリアしてください。');
+      const ok = chapter.kind === 'hack' ? storyClears(chapter, command.actions ?? []) : Boolean(command.grade && chapter.grades?.includes(command.grade));
+      if (!ok) return no('目標を達成していません。');
+      if (command.chapter < p.story) return no('この章の報酬は受取済みです。');
+      p.story++;
+      p.coins += chapter.reward.coins;
+      p.xp += chapter.reward.xp;
       break;
     }
     case 'tutorial':
@@ -189,6 +215,8 @@ export function apply(player: Player, command: Command, now: number): { player: 
       p.daily.incidents++;
       p.coins += INCIDENT_REWARDS[command.grade].coins;
       p.xp += INCIDENT_REWARDS[command.grade].xp;
+      note(p, 'incident');
+      if (command.grade === 'S' || command.grade === 'A') note(p, 'guard');
       if (command.grade === 'S') p.stats.incidentS++;
       break;
     default: return no('その操作はできません。');
@@ -229,12 +257,14 @@ export function settleAttacker(p: Player, o: Outcome, now: number): Player {
   n.xp += 40 + stars * 20;
   if (stars) n.stats.wins++;
   if (stars === 3) n.stats.perfect++;
-  if (stars) n.daily.progress.raid++;
-  if (stars && trace < 50) n.daily.progress.quiet++;
+  if (stars) note(n, 'raid');
+  if (stars && trace < 50) note(n, 'quiet');
+  if (stars === 3) note(n, 'perfect');
+  if (o.result.percent >= 90) note(n, 'heist');
   if (o.mode === 'ranked') {
     n.rating = floor(n.rating + o.rating);
     n.rankedPlayed++;
-    n.daily.progress.ranked++;
+    note(n, 'ranked');
   } else n.shieldUntil = 0;
   return n;
 }
@@ -269,7 +299,9 @@ export function isCommand(value: unknown): value is Command {
     case 'control': return oneOf(CONTROL_IDS, value.control);
     case 'tool': return oneOf(TOOL_IDS, value.tool);
     case 'layout': return oneOf(LAYOUT_KEYS, value.key) && (value.delta === 1 || value.delta === -1);
-    case 'claim': return oneOf(MISSION_IDS, value.mission);
+    case 'claim': return typeof value.mission === 'string' && value.mission.length < 20;
+    case 'story': return Number.isInteger(value.chapter) && (value.chapter as number) >= 0 && (value.chapter as number) < CHAPTERS.length
+      && (value.actions === undefined || isActions(value.actions)) && (value.grade === undefined || oneOf(['S', 'A', 'B', 'C'], value.grade));
     case 'incident': return oneOf(['S', 'A', 'B', 'C'], value.grade);
     case 'collect':
     case 'rename':

@@ -22,6 +22,8 @@ export interface MapView {
   active: HostId | '';
   /** 自分が攻めている最中なら true(記録の再生は false) */
   attacking: boolean;
+  /** 緊急対応で、直前に通信が来た機器 */
+  target?: HostId | '';
 }
 
 const cut = (d: Defense, from: HostId, to: HostId) =>
@@ -53,7 +55,7 @@ export function mapSvg(v: MapView): string {
     const h = hosts[id];
     const access = b?.access[id] ?? 0;
     const cls = ['node', v.selected === id ? 'selected' : '', access === 2 ? 'root' : access ? 'user' : '',
-      b?.isolated.includes(id) ? 'isolated' : b && v.attacking && !reachable(b, id) ? 'far' : '', id === 'decoy' && v.mode === 'own' ? 'trap' : ''].join(' ');
+      b?.isolated.includes(id) ? 'isolated' : b && v.attacking && !reachable(b, id) ? 'far' : '', id === 'decoy' && v.mode === 'own' ? 'trap' : '', v.target === id ? 'target' : ''].join(' ');
     const state = !b ? '' : b.isolated.includes(id) ? '隔離中' : b.encrypted.includes(id) ? '暗号化' : b.taken.includes(id) ? '持ち出し済' : access === 2 ? '管理者' : access ? '侵入中' : b.scanned.includes(id) ? `${h.ports.length}ポート開放` : '';
     const own = v.mode === 'own' && id !== 'decoy' ? pips(v.defense.patch[id], x - 62, y + 62, '修正') + pips(v.defense.password[id], x + 4, y + 62, '鍵') : '';
     return `<g class="${cls}" data-act="host" data-id="${id}" tabindex="0" role="button" aria-label="${h.name}">

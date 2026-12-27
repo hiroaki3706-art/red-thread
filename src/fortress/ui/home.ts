@@ -1,5 +1,6 @@
-// 起動画面、デスクトップ、依頼、戦績、図鑑、ランク戦の受付。
-import { MISSIONS, MISSION_IDS, TUTORIAL_REWARD, type Player } from '../game/rules';
+// 起動画面、ダッシュボード、依頼、戦績、図鑑、ランク戦の受付。
+import { TUTORIAL_REWARD, missionBoard, points, type Player } from '../game/rules';
+import { CHAPTERS } from '../game/story';
 import { DIVISIONS, RANKED_BUDGET, divisionOf, layoutPoints } from '../game/ranked';
 import { ACHIEVEMENTS, UNLOCKS, levelOf, nextLevelXp, unlockLevel, unlocked, type UnlockId } from '../game/progress';
 import { GRADES } from '../game/world';
@@ -15,41 +16,76 @@ export const titleHtml = (p: Player | null) => `<div class="title"><div class="b
     : btn('enter', '', p ? 'ログイン' : '接続しています…', `class="primary big" ${p ? '' : 'disabled'}`)}
   <p class="note">パソコンでのプレイがおすすめです。登場する会社・機器はすべて架空です。</p></div>`;
 
-const APP_LIST: [string, AppId, string][] = [
-  ['incident', 'logs', '緊急対応'], ['ranked', 'ranked', 'ランク戦'], ['targets', 'attack', '通常ハッキング'], ['defense', 'defense', 'セキュリティ'], ['tools', 'tools', '攻撃ツール'],
-  ['missions', 'missions', '依頼'], ['logs', 'missions', '監視ログ'], ['stats', 'stats', '戦績'], ['ranking', 'ranking', 'ランキング'],
-  ['codex', 'codex', '図鑑'], ['tutorial', 'tutorial', 'チュートリアル'], ['settings', 'settings', '設定'],
+const APPS_MAIN: [string, AppId, string, string][] = [
+  ['story', 'codex', 'ストーリー', '依頼を受けて進む全6章'],
+  ['incident', 'logs', '緊急対応', '攻撃を受ける側。ログを読んで守る'],
+  ['targets', 'attack', '通常ハッキング', '相手の社内に入り、資金を稼ぐ'],
+  ['ranked', 'ranked', 'ランク戦', '全員同じ条件で実力勝負'],
 ];
-const claimable = (p: Player) => MISSION_IDS.filter((m) => !p.daily.claimed.includes(m) && p.daily.progress[m] >= MISSIONS[m].goal).length;
+const APPS_SUB: [string, AppId, string][] = [
+  ['defense', 'defense', 'セキュリティ'], ['tools', 'tools', '攻撃ツール'], ['missions', 'missions', '依頼'], ['logs', 'missions', '監視ログ'], ['stats', 'stats', '戦績'],
+  ['ranking', 'ranking', 'ランキング'], ['codex', 'codex', '図鑑'], ['tutorial', 'tutorial', '研修'], ['settings', 'settings', '設定'],
+];
+const claimable = (p: Player) => missionBoard(p).filter((r) => !r.claimed && r.done >= r.mission.goal).length;
 
-export const desktopHtml = (p: Player) => `<div class="desktop">${APP_LIST.map(([act, art, name]) => {
-  const locked = (act === 'incident' || act === 'ranked') && !unlocked(p, act as UnlockId);
-  const extra = locked ? `<small>Lv${unlockLevel(act as UnlockId)}で解放</small>` : act === 'missions' && claimable(p) ? `<em>${claimable(p)}</em>` : '';
-  return btn(act, '', `${appIcon(art)}<span>${name}</span>${extra}`, `class="app ${locked ? 'locked' : ''}"`);
-}).join('')}</div>`;
+/** 架空の脅威ニュース。日付で入れ替わる */
+const NEWS = [
+  '「灰色」を名乗る集団が、取引先を装う偽メールを大量に送信中', 'RemoteDesk の旧バージョンに欠陥。更新が公開されました', '漏えいパスワードの使い回しを狙う総当たりが増加',
+  '深夜帯の管理者ログインに注意。盗まれた認証情報の悪用か', 'Web の入力欄を狙うSQLインジェクションが急増', '暗号化ソフトによる脅迫が地域の工場で発生',
+];
+
+export function dashboardHtml(p: Player): string {
+  const next = CHAPTERS[p.story];
+  const hero = !p.tutorialDone && !p.story
+    ? { kicker: 'はじめに', title: '研修で、侵入の流れを覚える', text: `3分ほどで終わります。修了で資金${TUTORIAL_REWARD}。`, act: 'tutorial', id: '', label: '研修を受ける' }
+    : next ? { kicker: 'ストーリー', title: next.title, text: `目標: ${next.goal}`, act: 'chapter', id: p.story, label: '依頼を開く' }
+      : { kicker: '全章クリア', title: 'ランク戦で上を目指す', text: `現在 ${divisionOf(p.rating).name} ${p.rating}`, act: 'ranked', id: '', label: 'ランク戦へ' };
+  const cards = APPS_MAIN.map(([act, art, name, text]) => {
+    const locked = (act === 'incident' || act === 'ranked') && !unlocked(p, act as UnlockId);
+    return btn(act, '', `${appIcon(art)}<span><b>${name}</b><small>${locked ? `Lv${unlockLevel(act as UnlockId)}で解放` : text}</small></span>`, `class="mode ${locked ? 'locked' : ''}"`);
+  }).join('');
+  const level = levelOf(p.xp);
+  const top = nextLevelXp(p.xp);
+  const board = missionBoard(p).filter((r) => !r.weekly);
+  const guard = Math.min(100, Math.round((points(p.defense) / 30) * 100));
+  const tile = (label: string, value: string, sub: string, ratio: number) => `<div class="tile"><small>${label}</small><b>${value}</b><i><s style="width:${ratio}%"></s></i><small>${sub}</small></div>`;
+  const day = Number(p.daily.day.replaceAll('-', ''));
+  const apps = APPS_SUB.map(([act, art, name]) => btn(act, '', `${appIcon(art)}<span>${name}</span>${act === 'missions' && claimable(p) ? `<em>${claimable(p)}</em>` : ''}`, 'class="app"')).join('');
+  return `<div class="dash">
+    <section class="hero"><div><small>${hero.kicker}</small><h2>${hero.title}</h2><p>${hero.text}</p></div>${btn(hero.act, hero.id, hero.label, 'class="primary"')}</section>
+    <div class="modes">${cards}</div>
+    <div class="tiles">
+      ${tile('レベル', `Lv ${level}`, top ? `次まで ${top - p.xp}` : '最高', top ? Math.round((p.xp / top) * 100) : 100)}
+      ${tile('今日の依頼', `${board.filter((r) => r.done >= r.mission.goal).length} / ${board.length}`, '毎日0時に更新', Math.round((board.filter((r) => r.done >= r.mission.goal).length / board.length) * 100))}
+      ${tile('自社の守り', `${guard}%`, guard < 30 ? '手薄です' : guard < 60 ? '改善の余地あり' : '堅め', guard)}
+    </div>
+    <p class="ticker"><b>脅威情報</b> ${NEWS[day % NEWS.length]}</p>
+    <div class="desktop">${apps}</div></div>`;
+}
 
 export function inboxHtml(p: Player, records: DefenseRecord[], gain: number): string {
-  const mail = (from: string, subject: string, act: string, label: string) =>
-    `<li><div><b>${from}</b><br><small>${subject}</small></div>${btn(act, '', label)}</li>`;
+  const mail = (from: string, subject: string, act: string, label: string, id: string | number = '') =>
+    `<li><div><b>${from}</b><br><small>${subject}</small></div>${btn(act, id, label)}</li>`;
   const latest = records[0];
+  const next = CHAPTERS[p.story];
   const soon = UNLOCKS.find((u) => u.level > levelOf(p.xp));
   const list = [
-    soon ? `<li><div><b>レベル ${levelOf(p.xp)}</b><br><small>あと経験値 ${(nextLevelXp(p.xp) ?? p.xp) - p.xp} でLv${levelOf(p.xp) + 1}。次の解放: Lv${soon.level} ${soon.name}</small></div></li>` : '',
-    !p.tutorialDone ? mail('教育担当', `まだ研修を受けていませんね。修了で資金${TUTORIAL_REWARD}を支給します。`, 'tutorial', '受ける') : '',
+    next ? mail(next.from, next.title, 'chapter', '読む', p.story) : '',
     latest ? mail('監視システム', latest.outcome.result.stars ? `【警告】${esc(latest.attacker)} に侵入されました` : `${esc(latest.attacker)} の侵入を防ぎました`, 'logs', '確認') : '',
-    claimable(p) ? mail('依頼主', `達成した依頼が${claimable(p)}件あります`, 'missions', '受取') : mail('依頼主', '今日の依頼を確認してください', 'missions', '開く'),
+    claimable(p) ? mail('依頼管理', `達成した依頼が${claimable(p)}件あります`, 'missions', '受取') : mail('依頼管理', '今日と今週の依頼を確認してください', 'missions', '開く'),
     mail('経理', gain ? `稼働収益 ${gain} を受け取れます` : '稼働収益は時間がたつと貯まります', 'collect', '受取'),
+    soon ? `<li><div><b>次の解放</b><br><small>Lv${soon.level} ${soon.name}</small></div></li>` : '',
   ].join('');
-  return `<p class="note">資金は、ハッキングの戦利品、依頼の報酬、防御の成功、稼働収益で増えます。ランク戦では資金も道具の強さも関係ありません。</p><ul class="list">${list}</ul>`;
+  return `<ul class="list">${list}</ul><p class="note">資金は、侵入の戦利品、依頼の報酬、防御の成功、稼働収益で増えます。ランク戦では資金も道具の強さも関係ありません。</p>`;
 }
 
 export function missionsHtml(p: Player): string {
-  return `<p class="note">毎日0時に更新されます。</p><ul class="list">${MISSION_IDS.map((id) => {
-    const m = MISSIONS[id];
-    const done = Math.min(m.goal, p.daily.progress[id]);
-    const claimed = p.daily.claimed.includes(id);
-    return `<li><div><b>${m.name}</b><br><small>${done}/${m.goal} ・ 報酬 ${m.reward}</small></div>${btn('claim', id, claimed ? '受取済' : '受け取る', claimed || done < m.goal ? 'disabled' : 'class="primary"')}</li>`;
-  }).join('')}</ul>`;
+  const board = missionBoard(p);
+  const rows = (weekly: boolean) => board.filter((r) => r.weekly === weekly).map(({ mission: m, done, claimed }) =>
+    `<li class="${done >= m.goal && !claimed ? 'on' : ''}"><div><b>${m.name}</b><br><small>${m.from} ・ ${done}/${m.goal} ・ 資金 ${m.coins} + 経験値 ${m.xp}</small></div>${
+      btn('claim', m.id, claimed ? '受取済' : '受け取る', claimed || done < m.goal ? 'disabled' : 'class="primary"')}</li>`).join('');
+  return `<h3>今日の依頼</h3><p class="note">毎日0時に入れ替わります。</p><ul class="list">${rows(false)}</ul>
+    <h3>今週の依頼</h3><p class="note">月曜に更新されます。</p><ul class="list">${rows(true)}</ul>${btn('home', '', '← ホームへ')}`;
 }
 
 export function statsHtml(p: Player): string {
