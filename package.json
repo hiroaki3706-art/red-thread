@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "build": "tsc --noEmit && vite build",
     "build:itch": "npm run build && mkdir -p release && rm -f release/night-shift-os-itch.zip && cd dist && zip -r ../release/night-shift-os-itch.zip . -x 'proto/*' 'virus/*' 'fortress/*' '*.DS_Store'",
+    "build:ghost": "npm run build && vite build --config vite.ghost.config.ts --mode demo && vite build --config vite.ghost.config.ts --mode full && mkdir -p release && rm -f release/ghost-process-*.zip && (cd dist-ghost/demo && zip -qr ../../release/ghost-process-demo.zip .) && (cd dist-ghost/full && zip -qr ../../release/ghost-process-full.zip .)",
     "preview": "vite preview"
   },
   "devDependencies": {

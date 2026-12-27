@@ -9,6 +9,7 @@ export default defineConfig({
         main: resolve(__dirname, 'index.html'),
         virus: resolve(__dirname, 'virus/index.html'),
         fortress: resolve(__dirname, 'fortress/index.html'),
+        ghost: resolve(__dirname, 'ghost/index.html'),
       },
     },
   },

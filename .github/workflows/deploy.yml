@@ -32,6 +32,8 @@ jobs:
           VITE_SUPPORT_URL: ${{ vars.SUPPORT_URL }}
           # 対人戦サーバーのURL(server/README.md)。未設定ならCPU戦になる
           VITE_FORTRESS_API: ${{ vars.FORTRESS_API }}
+          # GHOST PROCESS 製品版の購入ページ。未設定なら「準備中」と表示する
+          VITE_GHOST_BUY_URL: ${{ vars.GHOST_BUY_URL }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
