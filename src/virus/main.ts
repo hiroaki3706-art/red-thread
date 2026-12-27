@@ -1,10 +1,10 @@
 import './style.css';
 import { deleteFile, initialState, kill, reboot, setSuspended, toggleStartup } from './rules';
-import { STAGES } from './stages';
+import { GLOSSARY, STAGES } from './stages';
 import type { Result, State, VFile } from './types';
 
-type Tab = 'procs' | 'files' | 'startups' | 'log';
-const TABS: [Tab, string][] = [['procs', 'タスクマネージャー'], ['files', 'ファイル'], ['startups', '自動起動'], ['log', 'イベントログ']];
+type Tab = 'procs' | 'files' | 'startups' | 'log' | 'words';
+const TABS: [Tab, string][] = [['procs', 'タスクマネージャー'], ['files', 'ファイル'], ['startups', '自動起動'], ['log', 'イベントログ'], ['words', '❓ 用語']];
 const SAVE_KEY = 'virus-stage';
 
 const app = document.getElementById('app') as HTMLElement;
@@ -75,6 +75,7 @@ function startupsHtml(): string {
 function render(): void {
   const s = stage();
   const body = tab === 'procs' ? procsHtml() : tab === 'files' ? filesHtml() : tab === 'startups' ? startupsHtml()
+    : tab === 'words' ? `<dl class="words">${GLOSSARY.map(([term, text]) => `<dt>${term}</dt><dd>${text}</dd>`).join('')}</dl>`
     : `<ol class="log">${state.log.map((l) => `<li>${esc(l)}</li>`).join('')}</ol>`;
   const open = selected && exists(selected) ? fileById(selected) : null;
   app.innerHTML = `
@@ -94,6 +95,7 @@ function endingHtml(): string {
   const last = index === STAGES.length - 1;
   return `<div class="overlay"><div class="dialog ${cleared ? '' : 'bsod'}" role="dialog">
     <h2>${cleared ? '駆除完了' : 'システム破損'}</h2><p>${esc(message)}</p>
+    ${cleared ? `<div class="explain"><h3>何が起きていたのか</h3><ul>${stage().explain.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>` : ''}
     ${cleared ? `<p>再起動 ${state.reboots}回 ／ ヒント ${hintsShown}回</p>` : ''}
     ${cleared ? (last ? `<p>試作はここまでです。遊んでくれてありがとう。</p>${btn('first', '', '最初から遊ぶ', 'class="primary"')}` : btn('next', '', '次の章へ ▶', 'class="primary"')) : btn('restart', '', 'この章をやり直す', 'class="primary"')}
   </div></div>`;

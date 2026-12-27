@@ -50,7 +50,7 @@ export function kill(stage: Stage, state: State, procId: string): Result {
   if (guard && !next.deleted.includes(proc.fileId)) {
     next.procs[procId] = 'running';
     next.log.push(`${procName(stage, guard.id)} が ${procName(stage, procId)} を起動しました`);
-    return { state: next, message: '……終了した直後に、また起動した。', outcome: 'revived' };
+    return { state: next, message: `……終了した直後に、また起動した。${fileOf(stage, guard.fileId).name} が起こしたようだ。`, outcome: 'revived' };
   }
   return { state: next, message: '終了しました', outcome: 'ok' };
 }

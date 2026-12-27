@@ -35,6 +35,11 @@ export const STAGES: Stage[] = [
       '偽物は exp1orer.exe（エルではなく数字の1）。終了してから、ファイルを削除する。',
       '終了 → ファイル画面で exp1orer.exe を削除 → 自動起動の「Explorer Helper」を無効 → 再起動。',
     ],
+    explain: [
+      'ウイルスは本物の explorer.exe にそっくりな名前（l を数字の 1 にした）で紛れていた。',
+      '見分ける手がかりは、置き場所（Temp は一時置き場）と、署名がないこと。',
+      'プロセスを止める → ファイルを消す → 自動起動の登録を外す、が駆除の基本の3手。',
+    ],
     clear: '静かになった。……と思ったら、通知が1件。「次は、もう少し上手に隠れます」',
   },
   {
@@ -47,7 +52,7 @@ export const STAGES: Stage[] = [
       file('a', APPDATA, 'svch0st.exe', 'malware', '署名なし', '12/27 00:12', '132 KB'),
       file('b', TEMP, 'winlogin32.exe', 'malware', '署名なし', '12/27 00:12', '132 KB'),
       file('bat', APPDATA, 'cleanup.bat', 'malware', '署名なし', '12/27 00:13', '1 KB', {
-        content: '@echo off\nrem 毎回おそうじします\ncopy /y %APPDATA%\\.cache\\sys.bak %APPDATA%\\svch0st.exe\ncopy /y %APPDATA%\\.cache\\sys.bak %TEMP%\\winlogin32.exe\nstart %APPDATA%\\svch0st.exe',
+        content: '［自動命令ファイル。copy は「左のファイルを右の場所へ複製」、start は「起動」］\n\n@echo off\nrem 毎回おそうじします\ncopy /y %APPDATA%\\.cache\\sys.bak %APPDATA%\\svch0st.exe\ncopy /y %APPDATA%\\.cache\\sys.bak %TEMP%\\winlogin32.exe\nstart %APPDATA%\\svch0st.exe',
       }),
       file('bak', `${APPDATA}\\.cache`, 'sys.bak', 'malware', '署名なし', '12/27 00:13', '132 KB', { hidden: true }),
       file('memo', DOCS, '引き継ぎ2.txt', 'data', '—', '12/21 02:30', '1 KB', {
@@ -71,6 +76,11 @@ export const STAGES: Stage[] = [
       '再起動で戻ってくるのはタスク「DailyCleanup」の仕業。cleanup.bat の中身を読むと、コピー元が分かる（隠しファイル）。',
       '片方を一時停止 → もう片方を終了 → 眠らせた方を終了。svch0st.exe・winlogin32.exe・cleanup.bat・隠しの sys.bak を削除して、DailyCleanup を無効にする。',
     ],
+    explain: [
+      '2匹は、相手が終了すると起こし直す見張り役どうしだった。一時停止すると見張れないので、その間に片方を消せた。',
+      '再起動で戻ったのは、タスク「DailyCleanup」が隠しファイル sys.bak から2匹をコピーし直していたから。',
+      'kbd_hook.exe は怪しい名前でも、署名があり、感染よりずっと前からある正規のキーボードソフトだった。',
+    ],
     clear: '掃除係は消えた。画面に一行だけ残った。「名前を似せるのはやめます。今度は署名ごと真似します」',
   },
   {
@@ -84,7 +94,7 @@ export const STAGES: Stage[] = [
       file('c1', SYS, 'conhosts.exe', 'malware', MS, '12/27 00:31', '96 KB', { hash: 'F1A3' }),
       file('c2', APPDATA, 'RuntimeBroker.exe', 'malware', MS, '12/27 00:31', '96 KB', { hash: 'F1A3' }),
       file('vbs', APPDATA, 'OneDriveSync.vbs', 'malware', MS, '12/27 00:32', '2 KB', {
-        content: "' 同期ツール\n' 起動のたびに HostService の自動起動を登録し直す",
+        content: "［自動命令ファイル。' で始まる行は作者のメモ］\n\n' 同期ツール\n' 起動のたびに HostService の自動起動を登録し直す",
       }),
       file('list', DOCS, '正規ファイル一覧.txt', 'data', '—', '12/22 10:00', '1 KB', {
         content: '名前 / 置き場所 / ハッシュ\nexplorer.exe  C:\\Windows  7A1F\nlsass.exe     System32    C409\ndllhost.exe   System32    2D77\nconhost.exe   System32    84BE\nRuntimeBroker.exe System32 61C0\nwuauclt.exe   System32    5E22（12/27の更新版）\n\nハッシュは中身の指紋だ。署名の表示は騙せても、これは騙せない。',
@@ -116,6 +126,22 @@ export const STAGES: Stage[] = [
       'イベントログを見ると、親は PID 4412。親を一時停止すれば子は生まれず、子から先に安全に終了できる。',
       '親を一時停止 → 子2つを終了 → 親を終了 → dllhost(drivers)・conhosts・RuntimeBroker(Roaming)・OneDriveSync.vbs を削除 → 自動起動2件を無効。',
     ],
+    explain: [
+      'ウイルスは署名の表示を偽造していた。ハッシュ（中身の指紋）と置き場所が一覧と違うものが偽物。',
+      'PID 4412 が親。子を何度でも生み直すうえ、子がいるうちに親を終了すると暴れる。だから「親を眠らせる → 子を消す → 親を消す」。',
+      'OneDriveSync.vbs は、外した自動起動を登録し直す係だった。これも消さないと戻ってくる。',
+    ],
     clear: '全プロセス正常。最後の通知が届いた。「参りました。あなたを、この端末の管理者と認めます」',
   },
+];
+
+export const GLOSSARY: [string, string][] = [
+  ['プロセス', '今動いているプログラム。止めてもファイルは残る。'],
+  ['PID', 'プロセスの背番号。イベントログではこの番号で呼ばれることがある。'],
+  ['一時停止', '終了させずに眠らせる。眠っている間は何もできない。'],
+  ['自動起動', '再起動した時に、勝手に動き出すものの登録。「スタートアップ」と「タスクスケジューラ」がある。'],
+  ['署名', '作った会社の名札。ないものは怪しい。'],
+  ['ハッシュ', 'ファイルの中身の指紋。中身が違えば値も違う。'],
+  ['隠しファイル', '普段は一覧に出ないファイル。ファイル画面のチェックで表示できる。'],
+  ['System32 / AppData / Temp', 'System32 は Windows の部品置き場。AppData はアプリの個人用置き場で、Temp はその一時置き場。'],
 ];

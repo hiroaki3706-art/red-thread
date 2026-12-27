@@ -44,6 +44,8 @@ export interface Stage {
   log: string[];
   hints: string[];
   clear: string;
+  /** クリア後の「何が起きていたのか」 */
+  explain: string[];
 }
 
 export type ProcState = 'running' | 'suspended' | 'stopped';
