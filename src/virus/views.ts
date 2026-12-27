@@ -5,13 +5,15 @@ import type { Step } from './daily/modules';
 import type { Design } from './maker/code';
 import { documents, type Timers } from './live/behaviors';
 import { CHAT_MAX, ROLE_NAMES, formatTime, type MatchKind, type Role } from './online/match';
-import { battleHtml, battleResultHtml, type Battle } from './ui/battle';
+import { startupPath } from './console/run';
+import { remoteBlocked } from './duel/rules';
+import { duelHtml, duelResultHtml, type Duel } from './ui/duel';
 import { btn, esc } from './ui/html';
 import { nameOf } from './rules';
 import { ALL_STAGES, GLOSSARY, STAGES } from './stages';
 import type { Stage, State, VFile } from './types';
 
-export type Tab = 'procs' | 'files' | 'startups' | 'net' | 'log' | 'words';
+export type Tab = 'procs' | 'files' | 'startups' | 'net' | 'log' | 'cmd' | 'words';
 export type Overlay = 'greeting' | 'destroyed' | 'cleared' | null;
 
 export type Mode = 'easy' | 'hard' | 'daily';
@@ -62,7 +64,9 @@ export interface View {
   daily: DailyInfo | null;
   online: OnlineInfo | null;
   maker: MakerInfo | null;
-  battle: Battle | null;
+  duel: Duel | null;
+  /** コマンドプロンプトの表示内容 */
+  console: string[];
   /** 勝手に動くウイルスの経過時間 */
   timers: Timers;
   elapsed: number;
@@ -83,14 +87,14 @@ export interface View {
   overlay: Overlay;
 }
 
-const TABS: [Tab, string][] = [['procs', 'タスクマネージャー'], ['files', 'ファイル'], ['startups', '自動起動'], ['net', '通信モニタ'], ['log', 'イベントログ'], ['words', '❓ 用語']];
+const TABS: [Tab, string][] = [['procs', 'タスクマネージャー'], ['files', 'ファイル'], ['startups', '自動起動'], ['net', '通信モニタ'], ['log', 'イベントログ'], ['cmd', '>_ コマンドプロンプト'], ['words', '❓ 用語']];
 
 const fileById = (v: View, id: string) => v.stage.files.find((f) => f.id === id) as VFile;
 const exists = (v: View, id: string) => !v.state.deleted.includes(id);
 const label = (v: View, f: VFile) => esc(nameOf(f, v.state.turns));
 const flag = (v: View, id: string) => (v.marks.has(id) ? '<span class="flag">⚑</span>' : '');
 
-const canOperate = (v: View) => v.online?.role !== 'analyst';
+const canOperate = (v: View) => v.online?.role !== 'analyst' && v.duel?.role !== 'attacker';
 const canInspect = (v: View) => v.online?.role !== 'operator';
 const icon = (name: string) => (name.endsWith('.exe') ? '⚙️' : name.endsWith('.dll') ? '🧩' : name.endsWith('.bat') ? '📜' : name.endsWith('.txt') ? '📄' : '📦');
 /** 見えるファイル。操作担当には正規ファイル一覧を渡さない */
@@ -129,7 +133,7 @@ function procsHtml(v: View): string {
     const hot = (n: number) => (n > 80 ? ' class="hot"' : '');
     const ops = canOperate(v)
       ? btn(asleep ? 'resume' : 'suspend', p.id, asleep ? '再開' : '一時停止') + btn('kill', p.id, '終了', 'class="danger"') : '';
-    return `<li class="${asleep ? 'asleep' : ''}"><div class="name">${flag(v, f.id)}<span>${icon(f.name)}</span><b>${label(v, f)}</b><small>PID ${p.pid}${asleep ? '・一時停止中' : ''}</small></div>
+    return `<li class="${asleep ? 'asleep' : ''}"><div class="name">${flag(v, f.id)}<span>${icon(f.name)}</span><b>${label(v, f)}</b><small>PID ${p.pid}・${f.kind === 'system' && f.id !== 'explorer' ? 'SYSTEM' : 'night'}${asleep ? '・一時停止中' : ''}</small></div>
       <div class="usage"><span${hot(cpu)}>CPU ${cpu.toFixed(0)}%</span><span${hot(disk)}>ディスク ${disk}%</span><span>${20 + (p.pid % 180)} MB</span></div>
       <div class="row">${btn('open', f.id, '調べる')}${ops}</div></li>`;
   });
@@ -150,7 +154,7 @@ function startupsHtml(v: View): string {
   return `<ul class="list">${v.stage.startups.map((s) => {
     const off = v.state.disabled.includes(s.id);
     const f = fileById(v, s.fileId);
-    return `<li class="${off ? 'asleep' : ''}"><div class="name"><b>${esc(s.name)}</b><small>${s.source} → ${label(v, f)}${exists(v, f.id) ? '' : '（削除済み）'}</small></div>
+    return `<li class="${off ? 'asleep' : ''}"><div class="name"><b>${esc(s.name)}</b><small>${s.source} → ${label(v, f)}${exists(v, f.id) ? '' : '（削除済み）'}</small><small class="regpath">${esc(startupPath(s))}</small></div>
       <div class="row">${exists(v, f.id) ? btn('open', f.id, '調べる') : ''}${canOperate(v) ? btn('startup', s.id, off ? '有効にする' : '無効にする') : ''}${off ? '<small>無効</small>' : ''}</div></li>`;
   }).join('')}</ul>`;
 }
@@ -170,6 +174,10 @@ function netHtml(v: View): string {
 
 function bodyHtml(v: View): string {
   if (v.tab === 'net') return netHtml(v);
+  if (v.tab === 'cmd') {
+    return `<div class="cmd"><pre data-console>${esc(['Microsoft Windows [Version 10.0.22631]', 'help と入力すると、使えるコマンドが出ます。', '', ...v.console].join('\n'))}</pre>
+      <form data-cmd><span>C:\\Users\\night&gt;</span><input name="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="コマンド" maxlength="200"></form></div>`;
+  }
   if (v.tab === 'procs') return procsHtml(v);
   if (v.tab === 'files') return filesHtml(v);
   if (v.tab === 'startups') return startupsHtml(v);
@@ -185,11 +193,17 @@ function overlayHtml(v: View): string {
       ${v.online?.role ? `<p>あなたは <b>${ROLE_NAMES[v.online.role]}</b> です。${v.online.role === 'analyst' ? 'ハッシュと正規ファイル一覧が見えます。操作は相手に頼んでください。' : '端末を操作できます。何が偽物かは相手に聞いてください。'}</p>` : ''}
       <p class="speech">&gt; ${esc(stage.greeting)}</p>${btn('begin', '', '調べ始める', 'class="primary"')}</div></div>`;
   }
-  if (v.battle) {
-    return `<div class="overlay"><div class="dialog" role="dialog">${battleResultHtml(v.battle, !v.online || (v.online.host && !v.online.error))}</div></div>`;
+  if (v.duel?.result) {
+    const ransom = !v.duel.result.cleared && v.duel.result.reason.includes('暗号化') ? ' ransom' : '';
+    const list = `<div class="explain"><h3>仕掛けの内訳</h3><ul>${stage.explain.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>`;
+    return `<div class="overlay"><div class="dialog${ransom}" role="dialog">${duelResultHtml(v.duel, list)}</div></div>`;
   }
   if (v.overlay === 'destroyed') {
-    return `<div class="overlay"><div class="dialog bsod" role="dialog"><h2>システム破損</h2><p>${esc(v.message)}</p>
+    if (v.state.encrypted > 0 && v.message.includes('暗号化')) {
+      return `<div class="overlay"><div class="dialog ransom" role="dialog"><h2>🔒 YOUR FILES ARE ENCRYPTED</h2><p>${esc(v.message)}</p>
+        <p class="ransom-clock">71:59:42</p><p><small>（ゲーム内の演出です。支払い先はありません）</small></p>${btn('restart', '', '最初からやり直す', 'class="primary"')}</div></div>`;
+    }
+    return `<div class="overlay"><div class="dialog bsod" role="dialog"><h2>:( システム破損</h2><p>${esc(v.message)}</p><p><small>停止コード: CRITICAL_PROCESS_DIED</small></p>
       ${v.online?.role === 'analyst' ? '<p>操作担当がやり直すのを待っています…</p>' : btn('restart', '', v.daily || v.online ? '最初からやり直す' : 'この章をやり直す', 'class="primary"')}</div></div>`;
   }
   const explain = `<div class="explain"><h3>何が起きていたのか</h3><ul>${stage.explain.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>`;
@@ -231,7 +245,7 @@ function dailyClear(v: View, daily: DailyInfo, explain: string): string {
 
 /** 章の選択。毎日版と対戦では、その情報になる */
 function chapterPicker(v: View): string {
-  if (v.battle) return `<span class="daily-head">⚔️ 対戦${v.online ? '' : '（CPU）'}</span>`;
+  if (v.duel) return `<span class="daily-head">⚔️ 対決｜${v.duel.role === 'attacker' ? '😈 仕掛けた側' : '🛠 解除する側'}</span>`;
   if (v.maker) return `<span class="daily-head">${v.maker.testing ? '🛠 テストプレイ' : '📨 投稿された感染'}</span>`;
   if (v.online) return `<span class="daily-head">${v.online.kind === 'coop' ? `🤝 協力｜${ROLE_NAMES[v.online.role as Role]}` : '⚔️ 対戦'}</span>`;
   if (v.daily) {
@@ -269,7 +283,7 @@ function solutionHtml(v: View): string {
 
 const WINDOW_TITLES: Record<Tab, string> = {
   procs: 'タスク マネージャー', files: 'エクスプローラー', startups: 'スタートアップの管理',
-  net: 'リソース モニター', log: 'イベント ビューアー', words: 'ヘルプ',
+  net: 'リソース モニター', log: 'イベント ビューアー', cmd: 'コマンド プロンプト', words: 'ヘルプ',
 };
 const windowHtml = (tag: string, title: string, body: string) =>
   `<${tag} class="window"><div class="titlebar"><span>${title}</span><span aria-hidden="true">— ▢ ✕</span></div><div class="window-body">${body}</div></${tag}>`;
@@ -288,15 +302,15 @@ export function pageHtml(v: View): string {
     ? btn('network', '', v.state.online ? '🌐 接続中（切る）' : '⛔ 切断中（つなぐ）', v.state.online ? '' : 'class="off"')
     : `<span class="tray-text">${v.state.online ? '🌐 接続中' : '⛔ 切断中'}</span>`;
   const retry = v.daily || v.online ? '最初からやり直す' : 'この章をやり直す';
-  const buttons = v.battle ? [] : [
-    v.online ? '' : btn('hint', '', `💡 ヒント (${v.hintsShown}/${stage.hints.length})`, v.hintsShown >= stage.hints.length ? 'disabled' : ''),
-    canOperate(v) ? btn('restart', '', retry) + btn('reboot', '', '🔄 再起動して確認', 'class="primary"') : '',
+  const buttons = [
+    v.online || v.duel ? '' : btn('hint', '', `💡 ヒント (${v.hintsShown}/${stage.hints.length})`, v.hintsShown >= stage.hints.length ? 'disabled' : ''),
+    canOperate(v) ? (v.duel ? '' : btn('restart', '', retry)) + btn('reboot', '', '🔄 再起動して確認', 'class="primary"') : '',
   ];
   return `
     <header><div class="topbar">${chapterPicker(v)}</div>
-      ${v.battle ? '' : `<h1>${esc(stage.title)}</h1><p>${esc(stage.brief)}</p>`}
+      <h1>${esc(stage.title)}</h1><p>${esc(stage.brief)}</p>
       ${stage.limit === undefined ? '' : `<p class="limit">⏳ 残り操作 ${Math.max(0, stage.limit - v.state.turns)} 回</p>`}</header>
-    ${v.battle ? battleHtml(v.battle) : ''}${onlineHtml(v)}
+    ${v.duel ? duelHtml(v.duel, v.state.online, v.duel.role === 'attacker' ? remoteBlocked(stage, v.state) : '', 0) : ''}${onlineHtml(v)}
     ${v.voice ? `<p class="voice" role="status">&gt; ${esc(v.voice)}</p>` : ''}
     <nav>${tabs.map(([id, label]) => btn('tab', id, label, id === v.tab ? 'class="on"' : '')).join('')}</nav>
     <main>${windowHtml('section', WINDOW_TITLES[v.tab], bodyHtml(v))}
@@ -304,7 +318,7 @@ export function pageHtml(v: View): string {
     <footer>
       <p class="message" role="status">${esc(v.message)}</p>
       <div class="row">${buttons.join('')}</div>
-      ${v.battle ? '' : stage.hints.slice(0, v.hintsShown).map((h) => `<p class="hint">💡 ${esc(h)}</p>`).join('')}
+      ${stage.hints.slice(0, v.hintsShown).map((h) => `<p class="hint">💡 ${esc(h)}</p>`).join('')}
       ${solutionHtml(v)}
     </footer>
     <div class="taskbar">${btn('home', '', '🏠 ホーム', 'class="start"')}<span class="spacer"></span>${network}

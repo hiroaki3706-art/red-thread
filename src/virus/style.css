@@ -146,16 +146,25 @@ body[data-screen="game"] #app { padding-bottom: 64px; }
 .scam .window-body p { color: #a00000; }
 @media (max-width: 560px) { .usage { display: flex; margin-left: 0; width: 100%; justify-content: flex-start; } }
 
-/* 対戦 */
+/* 対決 */
 .clockline { margin-bottom: 4px; }
-.energy { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
-.energy progress { flex: 1; accent-color: #c04cff; }
-.hand { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
-.battle-card { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 2px; color: #111; line-height: 1.3; }
-.battle-card small { font-size: 10px; }
-.card-cost { font-weight: 900; color: #6a00a8; }
-.battle { position: sticky; top: 0; z-index: 8; background: #000e; }
-@media (max-width: 560px) { .battle-card small { display: none; } .battle-card .card-icon { font-size: 20px; } }
+.clockline b { font: 900 22px ui-monospace, monospace; }
+.online p { margin: 4px 0; }
+.panel.wide { max-width: 640px; }
+.unit { display: grid; gap: 6px; text-align: left; margin-bottom: 10px; background: #fff; }
+.unit label { display: block; }
+.unit select { width: 100%; }
+.over { color: #ff6b7a; }
+
+/* 本物らしさ */
+.cmd { background: #0c0c0c; color: #ccc; font: 12px/1.5 ui-monospace, Menlo, monospace; padding: 8px; }
+.cmd pre { margin: 0; padding: 0; background: none; color: inherit; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; font: inherit; }
+.cmd form { display: flex; gap: 6px; align-items: center; }
+.cmd input { flex: 1; min-width: 0; background: none; border: 0; color: #fff; font: inherit; padding: 2px 0; }
+.cmd input:focus { outline: 1px dashed #555; }
+.regpath { display: block; width: 100%; font-size: 10px; overflow-wrap: anywhere; color: #777; }
+.dialog.ransom { background: #7a0000; color: #fff; border-color: #ff4d4d; }
+.ransom-clock { font: 900 34px ui-monospace, monospace; margin: 4px 0; }
 
 /* マイPCと工房 */
 .wallet { font-weight: 800; margin: 0 0 8px; }
@@ -166,11 +175,3 @@ body[data-screen="game"] #app { padding-bottom: 64px; }
 .maker input:not([type="checkbox"]) { width: 100%; }
 .part { display: block; line-height: 1.8; }
 .part small { margin-left: 8px; }
-.race { grid-template-columns: 5.5em 1fr 8em; }
-.battle .race > span:first-child { white-space: nowrap; }
-.battle-card .card-icon { font-size: 20px; }
-@media (max-width: 560px) {
-  .battle { padding: 4px 8px; font-size: 12px; }
-  .battle .race { grid-template-columns: 5em 1fr 6.5em; gap: 4px; }
-  .battle-card { font-size: 11px; }
-}

@@ -1,8 +1,10 @@
 // 協力と対戦の決まりごと。通信にも画面にも依存しない。
-import { isCard, type CardId } from '../battle/cards';
+import { isPlan, type Plan } from '../duel/plan';
+import { isRemoteOp, type RemoteOp } from '../duel/rules';
 import { LIVE_NAMES, type LiveName } from '../live/behaviors';
 
 export type MatchKind = 'coop' | 'versus';
+
 /** 協力では、調べる人と操作する人に分かれる */
 export type Role = 'analyst' | 'operator';
 
@@ -25,12 +27,16 @@ export type Message =
   | { t: 'live'; name: LiveName; id: string }
   | { t: 'mark'; id: string }
   | { t: 'chat'; text: string }
-  /** 対戦：カードで攻撃した */
-  | { t: 'card'; card: CardId }
-  /** 対戦：自分の耐久力 */
-  | { t: 'hp'; hp: number; maxHp: number; threats: number }
-  /** 対戦：ホストが決めた結果（ホストから見た勝敗） */
-  | { t: 'result'; host: 'win' | 'lose' | 'draw' };
+  /** 対決：役を交代して次へ */
+  | { t: 'swap' }
+  /** 対決：仕掛ける側の設計図と、解除する側の制限時間 */
+  | { t: 'plan'; plan: Plan }
+  | { t: 'limit'; seconds: number }
+  /** 対決：遠隔操作の依頼（仕掛けた側 → 解除する側）と、実行された知らせ（逆向き） */
+  | { t: 'remote'; op: RemoteOp }
+  | { t: 'remoted'; op: RemoteOp }
+  /** 対決：解除する側が勝敗を知らせる */
+  | { t: 'result'; cleared: boolean; reason: string };
 
 export const CHAT_MAX = 80;
 
@@ -46,9 +52,11 @@ export function parseMessage(raw: unknown): Message | null {
     || (m.t === 'mark' && str(m.id))
     || (m.t === 'chat' && str(m.text))
     || (m.t === 'live' && isLive(m.name) && str(m.id))
-    || (m.t === 'card' && isCard(m.card))
-    || (m.t === 'hp' && num(m.hp) && num(m.maxHp) && (m.maxHp as number) > 0 && num(m.threats))
-    || (m.t === 'result' && (m.host === 'win' || m.host === 'lose' || m.host === 'draw'));
+    || m.t === 'swap'
+    || (m.t === 'plan' && isPlan(m.plan))
+    || (m.t === 'limit' && num(m.seconds))
+    || ((m.t === 'remote' || m.t === 'remoted') && isRemoteOp(m.op))
+    || (m.t === 'result' && typeof m.cleared === 'boolean' && str(m.reason));
   return ok ? (raw as Message) : null;
 }
 

@@ -30,8 +30,6 @@ const DECOYS: { name: string; folder: string; signer: string; kind: 'app' | 'sys
   { name: 'audio_agent.exe', folder: 'C:\\Program Files\\AudioCo', signer: 'AudioCo Ltd.', kind: 'app' },
   { name: 'remote_admin.exe', folder: 'C:\\Program Files\\NightTools', signer: 'NightTools', kind: 'app' },
   { name: 'screen_capture.exe', folder: 'C:\\Program Files\\NightTools', signer: 'NightTools', kind: 'app' },
-  { name: 'svchost.exe', folder: SYS, signer: MS, kind: 'system' },
-  { name: 'lsass.exe', folder: SYS, signer: MS, kind: 'system' },
   { name: 'wuauclt.exe', folder: SYS, signer: MS, kind: 'system' },
   { name: 'agent.exe', folder: APPDATA, signer: 'KeyWorks Inc.', kind: 'app' },
 ];
@@ -48,6 +46,9 @@ const DOCUMENTS = ['家族写真.jpg', '卒業アルバム.zip', '請求書.xlsx
 const LIVE_BEHAVIORS: Behavior[] = ['ransom', 'worm', 'popup', 'miner', 'spy'];
 
 /** stage を渡すと、すでにある名前や番号と重ならないようにする */
+/** 本物の PC と同じように、何もしていない常駐プロセスが並ぶ */
+const RESIDENTS = ['lsass.exe', 'svchost.exe', 'csrss.exe', 'services.exe', 'winlogon.exe', 'dwm.exe', 'RuntimeBroker.exe', 'SearchIndexer.exe', 'fontdrvhost.exe'];
+
 export function createKit(random: () => number, stage?: Stage): Kit {
   const taken = new Set(stage?.files.map((f) => f.name));
   const fresh = shuffled(MALWARE_NAMES, random).filter((name) => !taken.has(name));
@@ -101,7 +102,9 @@ export function generate(seed: number, title: string, options: GenerateOptions =
     .map((f) => ({ id: `s-${f.id}`, name: f.name.replace('.exe', ''), source: 'スタートアップ', fileId: f.id }));
 
   const windows: VFile = explorer();
-  const listed: VFile[] = [windows, ...decoyFiles];
+  const residents = RESIDENTS.map((name, i) => file(`sys${i}`, SYS, name, 'system', MS, '03/12 09:00', `${90 + i * 37} KB`, { hash: kit.hash() }));
+  const residentProcs: VProc[] = residents.map((f, i) => ({ id: `p-${f.id}`, fileId: f.id, pid: 400 + i * 132 }));
+  const listed: VFile[] = [windows, ...residents, ...decoyFiles];
   const all = parts.flatMap((p) => p.files);
   // 書き換えられた部品は、一覧には元のハッシュで載る
   const originals = all.filter((f) => f.kind === 'infected').map((f) => ({ ...f, hash: kit.hash() }));
@@ -109,7 +112,7 @@ export function generate(seed: number, title: string, options: GenerateOptions =
   const list = memo('list', '正規ファイル一覧.txt',
     `名前 / 置き場所 / ハッシュ\n${rows.join('\n')}\n\nこの端末の正しいプログラムはこれで全部。署名の表示は偽造されることがある。\nここと違うものは偽物。名前も場所も合っていてハッシュだけ違うなら、書き換えられた本物だ。`);
 
-  const procs: VProc[] = shuffled([{ id: 'p-explorer', fileId: windows.id, pid: 1204 }, ...decoyProcs, ...parts.flatMap((p) => p.procs)], random);
+  const procs: VProc[] = shuffled([{ id: 'p-explorer', fileId: windows.id, pid: 1204 }, ...residentProcs, ...decoyProcs, ...parts.flatMap((p) => p.procs)], random);
   const dials = parts.flatMap((p) => p.dials ?? []);
 
   const stage: Stage = {
@@ -117,7 +120,7 @@ export function generate(seed: number, title: string, options: GenerateOptions =
     brief: '今日の端末には、仕掛けが3つ混ざっています。正規ファイル一覧と照らし合わせて、すべて追い出してください。',
     greeting: kit.pick(GREETINGS),
     taunt: kit.pick(TAUNTS),
-    files: [...shuffled([windows, ...decoyFiles, ...all, list], random),
+    files: [...shuffled([windows, ...residents, ...decoyFiles, ...all, list], random),
       ...DOCUMENTS.map((name, i) => file(`doc${i}`, 'C:\\Users\\night\\Documents', name, 'data', '—', '11/02 21:10', '2 MB'))],
     procs,
     startups: shuffled([...decoyStartups, ...parts.flatMap((p) => p.startups)], random),

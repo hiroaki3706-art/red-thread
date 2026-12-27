@@ -2,12 +2,12 @@
 import './style.css';
 import { sfx, toggleMute } from '../audio';
 import { addWork, buy, loadProfile, reward, saveProfile, type Profile, type UpgradeId } from './base/profile';
-import { ATTACKS, CARDS, isAttack, type AttackId, type CardId } from './battle/cards';
-import { BLUNDER_DAMAGE, CLEAN_BONUS, MATCH_SECONDS, TRAP_DAMAGE, charge, cpuLevel, cpuReceive, createCpu, createFighter, damage, judge, playCard, tickCpu, tickFighter, type Outcome } from './battle/engine';
-import { inject, isCleaned } from './battle/inject';
+import { runCommand } from './console/run';
+import { buildTrap, planError, randomPlan, type Plan, type Unit } from './duel/plan';
+import { BUDGET, OFFLINE_DRAIN, REMOTE_COOLDOWN, REMOTE_USES, TIME_LIMIT, applyRemote, remoteBlocked, type RemoteOp } from './duel/rules';
 import { generate } from './daily/generate';
 import { loadDaily, markCleared, saveDaily, today } from './daily/record';
-import { advance, applyEvent, type LiveEvent } from './live/behaviors';
+import { advance, applyEvent, documents, type LiveEvent, type LiveResult } from './live/behaviors';
 import { decodeDesign, encodeDesign, isDesign, type Design } from './maker/code';
 import { CHAT_MAX, CODE_LENGTH, formatTime, isDeviceAction, makeCode, normalizeCode, otherRole, type DeviceAction, type MatchKind, type Message, type Role } from './online/match';
 import { connect, type Link } from './online/peer';
@@ -15,8 +15,8 @@ import { deleteFile, initialState, kill, reboot, repair, setSuspended, toggleNet
 import { dailyText, share } from './share';
 import { ALL_STAGES, HARD_STAGES, STAGES } from './stages';
 import type { Result, Stage } from './types';
-import { createRng } from '../logic/rules';
 import { homeHtml, lobbyHtml, type Lobby } from './ui/home';
+import { builderHtml, type Builder, type Duel, type DuelMode } from './ui/duel';
 import { baseHtml, makerHtml } from './ui/meta';
 import { firstOf, modeOf, pageHtml, type DailyInfo, type OnlineInfo, type Reached, type Tab, type View } from './views';
 
@@ -30,11 +30,12 @@ const SEED_RANGE = 1_000_000_000;
 const BOOT_MS = 1400;
 const TICK_MS = 1000;
 const COINS = { daily: 100, practice: 20, chapter: 30, work: 30, coop: 50 };
-/** 対戦の報酬 [コイン, トロフィー] */
-const PRIZES: Record<'cpu' | 'online', Record<Outcome, [number, number]>> = {
-  cpu: { win: [60, 30], draw: [20, 0], lose: [10, -15] },
-  online: { win: [80, 30], draw: [30, 0], lose: [20, -15] },
+/** 対決の報酬 [コイン, トロフィー] */
+const PRIZES: Record<'cpu' | 'online', { win: [number, number]; lose: [number, number] }> = {
+  cpu: { win: [60, 30], lose: [10, -15] },
+  online: { win: [80, 30], lose: [20, -15] },
 };
+const CONSOLE_LINES = 200;
 
 const app = document.getElementById('app') as HTMLElement;
 
@@ -74,6 +75,7 @@ type Screen =
   | { name: 'home'; notice: string }
   | { name: 'base' }
   | { name: 'maker'; notice: string }
+  | { name: 'builder'; builder: Builder }
   | { name: 'lobby'; lobby: Lobby }
   | { name: 'game'; view: View };
 
@@ -81,16 +83,17 @@ let screen: Screen = { name: 'home', notice: '' };
 let link: Link | null = null;
 /** 接続をやり直した後に、古い接続の通知を無視する */
 let session = 0;
+let hosting = false;
 
 // ---- 画面の中身を作る ----
 
 const blankView = () => ({
   tab: 'procs' as Tab, selected: null, showHidden: false, hintsShown: 0, marks: new Set<string>(), checked: new Set<string>(),
-  message: '', voice: '', overlay: 'greeting' as View['overlay'], timers: {}, elapsed: 0,
+  message: '', voice: '', overlay: 'greeting' as View['overlay'], timers: {}, elapsed: 0, console: [] as string[],
 });
 
 const viewOf = (stage: Stage, extra: Partial<View> = {}): View => ({
-  ...blankView(), stage, daily: null, online: null, maker: null, battle: null, index: -1, reached, state: initialState(stage), ...extra,
+  ...blankView(), stage, daily: null, online: null, maker: null, duel: null, index: -1, reached, state: initialState(stage), ...extra,
 });
 
 const chapterView = (index: number): View => viewOf(ALL_STAGES[index], { index });
@@ -126,21 +129,37 @@ function onlineInfo(kind: MatchKind, host: boolean, role: Role | null): OnlineIn
 const coopView = (host: boolean, seed: number, role: Role | null): View =>
   viewOf(generate(seed, '協力ミッション').stage, { online: onlineInfo('coop', host, role) });
 
-/** online を省くと CPU 戦 */
-function battleView(seed: number, online: OnlineInfo | null): View {
-  const base = generate(seed, '対戦', { parts: [], decoys: 3 }).stage;
-  const stage: Stage = { ...base, brief: '送られてくるウイルスを駆除しながら、カードで相手を攻めてください。' };
-  const start = inject(stage, initialState(stage), 'lone', 0, createRng(seed));
-  const me = createFighter(profile.levels, Math.random);
-  const level = cpuLevel(profile.trophies);
-  return viewOf(start.stage, {
-    state: start.state, online, overlay: null,
-    message: '試合開始！まず、届いている1匹を駆除してください。',
-    battle: {
-      me, them: { hp: 100, maxHp: 100, threats: 1 }, cpu: online ? null : createCpu(), cpuLevel: level,
-      threats: [{ seq: 0, card: 'lone' }], nextSeq: 1, elapsed: 0, result: null, gain: '',
-    },
+function duelView(plan: Plan, mode: DuelMode, role: Duel['role'], limit: number, online: OnlineInfo | null): View {
+  const { stage } = buildTrap(plan, '対決');
+  const duel: Duel = {
+    mode, role, limit, used: 0, cooldown: 0, result: null,
+    remoteLeft: mode === 'online' ? REMOTE_USES - Math.min(profile.levels.wall, 2) : REMOTE_USES,
+  };
+  return viewOf(stage, {
+    duel, online, overlay: null,
+    message: role === 'defender' ? '解除を始めてください。まず怪しいプロセスを探しましょう。' : '相手が解除を始めました。',
   });
+}
+
+const emptyUnit = (): Unit => ({ name: 'svch0st.exe', folder: 'temp', persist: 'run', action: 'none', extras: [] });
+
+function openBuilder(mode: DuelMode, waiting = false): void {
+  clearPopups();
+  const budget = BUDGET + profile.levels.power * 2;
+  screen = { name: 'builder', builder: { plan: { seed: randomSeed(), units: [emptyUnit()] }, budget, error: '', ready: false, mode, waiting } };
+}
+
+/** 設計図を確定して、解除を始める */
+function launch(builder: Builder): void {
+  builder.error = planError(builder.plan, builder.budget);
+  if (builder.error) return;
+  if (builder.mode === 'local') {
+    builder.ready = true;
+    return;
+  }
+  link?.send({ t: 'plan', plan: builder.plan });
+  // 制限時間は解除する側の設備で決まるので、知らせを待つまで仮の値で表示する
+  show(duelView(builder.plan, 'online', 'attacker', TIME_LIMIT, onlineInfo('versus', hosting, null)));
 }
 
 function show(view: View): void {
@@ -175,8 +194,9 @@ function render(): void {
   document.body.dataset.depth = String(depth);
   document.body.dataset.screen = screen.name;
   app.innerHTML = screen.name === 'home' ? homeHtml(homeInfo(screen.notice))
-    : screen.name === 'base' ? baseHtml(profile, cpuLevel(profile.trophies))
+    : screen.name === 'base' ? baseHtml(profile)
       : screen.name === 'maker' ? makerHtml(profile, screen.notice)
+        : screen.name === 'builder' ? builderHtml(screen.builder)
         : screen.name === 'lobby' ? lobbyHtml(screen.lobby) : pageHtml(screen.view);
   if (typing) {
     const input = app.querySelector<HTMLInputElement>(`input[name="${typing.name}"]`);
@@ -189,26 +209,14 @@ function render(): void {
 
 /** 毎秒変わる数字だけを書き換える */
 function updateHud(view: View): void {
-  const b = view.battle;
-  if (!b) return;
+  const d = view.duel;
+  if (!d) return;
   const text = (key: string, value: string) => {
     const el = app.querySelector(`[data-live="${key}"]`);
     if (el) el.textContent = value;
   };
-  const bar = (key: string, value: number) => {
-    const el = app.querySelector<HTMLProgressElement>(`progress[data-live="${key}"]`);
-    if (el) el.value = value;
-  };
-  text('time', formatTime((MATCH_SECONDS - b.elapsed) * 1000));
-  text('me-text', String(Math.ceil(b.me.hp)));
-  text('them-text', String(Math.ceil(b.them.hp)));
-  text('energy', String(Math.floor(b.me.energy)));
-  bar('me', b.me.hp);
-  bar('them', b.them.hp);
-  bar('energybar', b.me.energy);
-  app.querySelectorAll<HTMLButtonElement>('.battle-card').forEach((el) => {
-    el.disabled = b.me.energy < Number(el.dataset.cost) || b.result !== null;
-  });
+  text('time', formatTime(Math.max(0, d.limit - d.used) * 1000));
+  text('cooldown', String(d.cooldown));
 }
 
 function glitch(): void {
@@ -282,90 +290,24 @@ function recordClear(view: View): void {
   }
 }
 
-function finishBattle(view: View, outcome: Outcome): void {
-  const b = view.battle;
-  if (!b || b.result) return;
-  const [coins, trophies] = PRIZES[view.online ? 'online' : 'cpu'][outcome];
-  const before = profile.trophies;
-  updateProfile(reward(profile, coins, trophies));
-  b.result = outcome;
-  b.gain = `🪙 +${coins} 🏆 ${profile.trophies - before >= 0 ? '+' : ''}${profile.trophies - before}`;
+/** 解除する側が勝敗を決めて、相手に知らせる */
+function finishDuel(view: View, cleared: boolean, reason: string): void {
+  const d = view.duel;
+  if (!d || d.result) return;
+  let gain = '';
+  if (d.mode !== 'local') {
+    const prize = PRIZES[d.mode][cleared === (d.role === 'defender') ? 'win' : 'lose'];
+    const before = profile.trophies;
+    updateProfile(reward(profile, ...prize));
+    const diff = profile.trophies - before;
+    gain = `🪙 +${prize[0]} 🏆 ${diff >= 0 ? '+' : ''}${diff}`;
+  }
+  d.result = { cleared, reason, gain };
   view.overlay = 'cleared';
   clearPopups();
-  if (outcome === 'win') sfx.morning();
+  if (d.mode === 'online' && d.role === 'defender') link?.send({ t: 'result', cleared, reason });
+  if (cleared === (d.role === 'defender')) sfx.morning();
   else sfx.bsod();
-  render();
-}
-
-/** 勝敗を決めるのは、CPU戦では自分、人との対戦ではホスト */
-function checkBattle(view: View): void {
-  const b = view.battle;
-  if (!b || b.result || (view.online && !view.online.host)) return;
-  const outcome = judge(b.me, b.them, b.elapsed);
-  if (!outcome) return;
-  link?.send({ t: 'result', host: outcome });
-  finishBattle(view, outcome);
-}
-
-const sendHp = (view: View) => {
-  if (view.battle && view.online) link?.send({ t: 'hp', hp: view.battle.me.hp, maxHp: view.battle.me.maxHp, threats: view.battle.threats.length });
-};
-
-/** 駆除できた脅威を外して、電力を返す */
-function settleThreats(view: View): boolean {
-  const b = view.battle;
-  if (!b) return false;
-  const left = b.threats.filter((t) => !isCleaned(view.stage, view.state, t.seq));
-  const cleaned = b.threats.length - left.length;
-  if (!cleaned) return false;
-  b.threats = left;
-  b.me = charge(b.me, cleaned * CLEAN_BONUS);
-  view.message = `✅ 脅威を駆除しました。⚡+${cleaned * CLEAN_BONUS}`;
-  sfx.shield();
-  return true;
-}
-
-/** 相手のカードが届いた */
-function incoming(view: View, card: AttackId): void {
-  const b = view.battle;
-  if (!b || b.result) return;
-  if (b.me.shield) {
-    b.me = { ...b.me, shield: false };
-    view.message = `🛡 防壁が「${CARDS[card].name}」を防ぎました。`;
-    sfx.shield();
-    return;
-  }
-  const seq = b.nextSeq++;
-  const next = inject(view.stage, view.state, card, seq, Math.random);
-  view.stage = next.stage;
-  view.state = next.state;
-  b.threats.push({ seq, card });
-  view.message = `⚠️ 相手から「${CARDS[card].name}」が届きました！`;
-  if (ATTACKS[card].behavior === 'popup') scamPopup();
-  sfx.whisper();
-  glitch();
-}
-
-function useCard(view: View, index: number): void {
-  const b = view.battle;
-  if (!b || b.result || view.online?.error) return;
-  const played = playCard(b.me, index);
-  if (!played) return;
-  b.me = played.fighter;
-  const card: CardId = played.card;
-  if (isAttack(card)) {
-    if (b.cpu) b.cpu = cpuReceive(b.cpu, card, b.cpuLevel);
-    else link?.send({ t: 'card', card });
-    view.message = `${CARDS[card].icon}「${CARDS[card].name}」を送り込みました。`;
-    sfx.shred();
-  } else if (card === 'scan') {
-    view.stage.files.filter((f) => f.kind === 'malware' && !view.state.deleted.includes(f.id)).forEach((f) => view.marks.add(f.id));
-    view.message = '🔍 偽物のファイルに⚑印を付けました。';
-    sfx.shield();
-  } else {
-    view.message = '🛡 防壁を張りました。次の攻撃を1回防ぎます。';
-    sfx.shield();
-  }
 }
 
 // ---- 端末の操作 ----
@@ -382,10 +324,9 @@ function apply(view: View, result: Result, sound: () => void = () => {}): void {
     sfx.whisper();
     glitch();
   } else if (result.outcome === 'destroyed') {
-    if (view.battle) {
-      // 対戦では壊れきらず、耐久力が減る
-      view.battle.me = damage(view.battle.me, BLUNDER_DAMAGE);
-      view.message = `💥 誤操作！耐久力 -${BLUNDER_DAMAGE}（${result.message}）`;
+    if (view.duel) {
+      // 仕掛けた側の画面では、解除する側からの結果を待つ
+      if (view.duel.role === 'defender') finishDuel(view, false, result.message);
     } else {
       view.overlay = 'destroyed';
       countFail(view);
@@ -393,6 +334,8 @@ function apply(view: View, result: Result, sound: () => void = () => {}): void {
     }
     sfx.bsod();
     glitch();
+  } else if (view.duel) {
+    if (view.duel.role === 'defender') finishDuel(view, true, 'すべての仕掛けが取り除かれました。');
   } else {
     view.overlay = 'cleared';
     clearPopups();
@@ -405,7 +348,7 @@ function apply(view: View, result: Result, sound: () => void = () => {}): void {
 function operate(view: View, name: DeviceAction, id: string): void {
   // 壊れた後・クリア後は、やり直し以外を受け付けない（相手の操作が遅れて届くことがある）
   if (name !== 'restart' && (view.overlay === 'destroyed' || view.overlay === 'cleared')) return;
-  if (view.battle && (name === 'reboot' || name === 'restart')) return;
+  if (view.duel && name === 'restart') return;
   const { stage, state } = view;
   switch (name) {
     case 'kill': apply(view, kill(stage, state, id), sfx.kill); break;
@@ -421,7 +364,6 @@ function operate(view: View, name: DeviceAction, id: string): void {
       break;
     case 'restart': return restart(view);
   }
-  settleThreats(view);
 }
 
 /** 同じ問題を最初から。増えたウイルスは元に戻し、ヒントを見た回数は残す */
@@ -447,26 +389,66 @@ function request(view: View, name: DeviceAction, id: string): void {
     if (!view.online.host) return link?.send({ t: 'request', name, id });
     link?.send({ t: 'apply', name, id });
   }
+  if (view.duel) {
+    if (view.duel.role !== 'defender' || view.duel.result) return;
+    if (view.duel.mode === 'online') link?.send({ t: 'apply', name, id });
+  }
   operate(view, name, id);
-  checkBattle(view);
-  sendHp(view);
+}
+
+/** 時間や遠隔操作で起きたことを画面に反映する */
+function settle(view: View, result: LiveResult): void {
+  view.stage = result.stage;
+  view.state = result.state;
+  if (result.message) view.message = result.message;
+  if (result.destroyed) {
+    if (view.duel) {
+      if (view.duel.role === 'defender') finishDuel(view, false, result.message);
+    } else {
+      view.overlay = 'destroyed';
+      countFail(view);
+      clearPopups();
+    }
+    sfx.bsod();
+  } else if (result.message) sfx.whisper();
+  glitch();
+}
+
+/** 仕掛けた側の遠隔操作。解除する側の端末で実行する */
+function runRemote(view: View, op: RemoteOp): void {
+  if (!view.duel || view.duel.result) return;
+  if (op === 'popup' && !remoteBlocked(view.stage, view.state) && view.duel.role === 'defender') scamPopup();
+  settle(view, applyRemote(view.stage, view.state, op));
+}
+
+function typeCommand(view: View, line: string): void {
+  if (line.trim().toLowerCase() === 'cls') {
+    view.console = [];
+    return;
+  }
+  const result = runCommand(view.stage, view.state, line, { inspect: view.online?.role !== 'operator' });
+  const out = [`C:\\Users\\night> ${line}`, ...result.output];
+  if (result.action) {
+    const before = view.state;
+    const readOnly = view.online?.role === 'analyst' || view.duel?.role === 'attacker';
+    if (readOnly) out.push('アクセスが拒否されました。この画面からは操作できません。');
+    else {
+      request(view, result.action.name, result.action.id);
+      // 協力の相手（ホスト）に頼んだ場合は、結果が後から届く
+      out.push(view.state === before && view.online && !view.online.host && view.online.kind === 'coop' ? '実行を依頼しました。' : view.message);
+    }
+  }
+  view.console = [...view.console, ...out, ''].slice(-CONSOLE_LINES);
 }
 
 // ---- 時間の進行 ----
 
 function liveEvent(view: View, event: LiveEvent): void {
-  if (event.name === 'popup') return scamPopup();
-  const result = applyEvent(view.stage, view.state, event);
-  view.stage = result.stage;
-  view.state = result.state;
-  if (result.message) view.message = result.message;
-  if (result.destroyed) {
-    view.overlay = 'destroyed';
-    countFail(view);
-    clearPopups();
-    sfx.bsod();
-  } else if (result.message) sfx.whisper();
-  glitch();
+  if (event.name === 'popup') {
+    if (view.duel?.role !== 'attacker') scamPopup();
+    return;
+  }
+  settle(view, applyEvent(view.stage, view.state, event));
 }
 
 function tick(): void {
@@ -474,32 +456,25 @@ function tick(): void {
   const view = screen.view;
   if (view.overlay || view.online?.error) return;
   view.elapsed++;
-  const before = `${view.message}|${view.stage.procs.length}|${view.battle?.threats.length}`;
-  const b = view.battle;
-  // 協力ではホストだけが時間を進め、起きたことを相手に伝える
-  if (!view.online || view.online.host || b) {
+  const before = `${view.message}|${view.stage.procs.length}|${view.state.encrypted}|${view.duel?.cooldown === 0}`;
+  const d = view.duel;
+  // 協力ではホスト、対決では解除する側だけが時間を進め、起きたことを相手に伝える
+  const leads = d ? d.role === 'defender' : !view.online || view.online.host;
+  if (leads) {
     const step = advance(view.stage, view.state, view.timers, 1);
     view.timers = step.timers;
-    // 対戦の身代金は書類ではなく耐久力を削る
-    step.events.filter((e) => !(b && e.name === 'encrypt')).forEach((e) => {
-      if (view.online?.kind === 'coop') link?.send({ t: 'live', name: e.name, id: e.id });
+    step.events.forEach((e) => {
+      if (view.online) link?.send({ t: 'live', name: e.name, id: e.id });
       liveEvent(view, e);
     });
   }
-  if (b) {
-    b.elapsed++;
-    b.me = tickFighter(b.me, b.threats.map((t) => t.card), 1);
-    if (b.cpu) {
-      const next = tickCpu(b.cpu, b.cpuLevel, 1, Math.random);
-      b.cpu = next.cpu;
-      b.them = { hp: next.cpu.hp, maxHp: next.cpu.maxHp, threats: next.cpu.threats.length };
-      if (next.attack) incoming(view, next.attack);
-    }
-    sendHp(view);
-    checkBattle(view);
+  if (d && !d.result) {
+    d.used += view.state.online ? 1 : OFFLINE_DRAIN;
+    d.cooldown = Math.max(0, d.cooldown - 1);
+    if (d.role === 'defender' && d.used >= d.limit) finishDuel(view, false, '時間切れです。解除が間に合いませんでした。');
     updateHud(view);
   }
-  if (view.overlay || before !== `${view.message}|${view.stage.procs.length}|${view.battle?.threats.length}`) render();
+  if (view.overlay || before !== `${view.message}|${view.stage.procs.length}|${view.state.encrypted}|${view.duel?.cooldown === 0}`) render();
 }
 
 // ---- 移動と通信 ----
@@ -524,49 +499,63 @@ function goHome(notice = ''): void {
 function startMatch(kind: MatchKind, guestRole: Role | null): void {
   const seed = randomSeed();
   link?.send({ t: 'start', kind, seed, guestRole });
-  show(kind === 'coop' ? coopView(true, seed, guestRole ? otherRole(guestRole) : null) : battleView(seed, onlineInfo(kind, true, null)));
+  show(coopView(true, seed, guestRole ? otherRole(guestRole) : null));
 }
 
 function receive(message: Message, host: boolean): void {
+  if (message.t === 'swap') return openBuilder('online', true);
   if (message.t === 'start') {
-    if (!host) show(message.kind === 'coop' ? coopView(false, message.seed, message.guestRole) : battleView(message.seed, onlineInfo('versus', false, null)));
+    if (!host && message.kind === 'coop') show(coopView(false, message.seed, message.guestRole));
     return;
   }
-  if (screen.name !== 'game' || !screen.view.online) return;
+  // 対決：設計図が届いたら、自分は解除する側
+  if (message.t === 'plan') {
+    const limit = TIME_LIMIT + profile.levels.cooling * 30;
+    link?.send({ t: 'limit', seconds: limit });
+    show(duelView(message.plan, 'online', 'defender', limit, onlineInfo('versus', host, null)));
+    return;
+  }
+  if (screen.name !== 'game') return;
   const view = screen.view;
-  const online = screen.view.online;
+  const online = view.online;
+  if (!online) return;
+  const attacking = view.duel?.role === 'attacker';
+  const defending = view.duel?.role === 'defender';
   if (message.t === 'request') {
     // 操作できるのは操作担当だけ
     if (host && online.kind === 'coop' && online.role === 'analyst') request(view, message.name, message.id);
   } else if (message.t === 'apply') {
-    if (!host && online.kind === 'coop') operate(view, message.name, message.id);
+    if (attacking || (!host && online.kind === 'coop')) operate(view, message.name, message.id);
   } else if (message.t === 'live') {
-    if (!host && online.kind === 'coop') liveEvent(view, { name: message.name, id: message.id });
+    if (attacking || (!host && online.kind === 'coop')) liveEvent(view, { name: message.name, id: message.id });
   } else if (message.t === 'mark') toggle(view.marks, message.id);
   else if (message.t === 'chat') {
     online.chat.push({ mine: false, text: message.text.slice(0, CHAT_MAX) });
     sfx.shield();
-  } else if (message.t === 'card') {
-    if (isAttack(message.card)) incoming(view, message.card);
-  } else if (message.t === 'hp') {
-    if (!view.battle) return;
-    view.battle.them = { hp: Math.min(message.hp, message.maxHp), maxHp: message.maxHp, threats: message.threats };
-    checkBattle(view);
-    updateHud(view);
-  } else if (message.t === 'result' && !host) {
-    finishBattle(view, message.host === 'win' ? 'lose' : message.host === 'lose' ? 'win' : 'draw');
+  } else if (message.t === 'limit') {
+    if (attacking && view.duel) view.duel.limit = message.seconds;
+  } else if (message.t === 'remote') {
+    if (!defending || remoteBlocked(view.stage, view.state)) return;
+    link?.send({ t: 'remoted', op: message.op });
+    runRemote(view, message.op);
+  } else if (message.t === 'remoted') {
+    if (attacking) runRemote(view, message.op);
+  } else if (message.t === 'result') {
+    if (attacking) finishDuel(view, message.cleared, message.reason);
   }
 }
 
 async function openRoom(kind: MatchKind, code: string, host: boolean): Promise<void> {
   leave();
   const mine = session;
+  hosting = host;
   const lobby: Lobby = { kind, step: host ? 'waiting' : 'joining', code, error: '' };
   screen = { name: 'lobby', lobby };
   render();
   const fail = (text: string) => {
     if (mine !== session) return;
     if (screen.name === 'game' && screen.view.online) screen.view.online.error = text;
+    else if (screen.name === 'builder') screen = { name: 'home', notice: text };
     else screen = { name: 'lobby', lobby: { ...lobby, step: 'choose', error: text } };
     render();
   };
@@ -574,14 +563,14 @@ async function openRoom(kind: MatchKind, code: string, host: boolean): Promise<v
     const opened = await connect(code, host, {
       onOpen: () => {
         if (mine !== session) return;
-        if (host) startMatch(kind, kind === 'coop' ? 'analyst' : null);
+        if (kind === 'versus') openBuilder('online', !host);
+        else if (host) startMatch(kind, 'analyst');
         render();
       },
       onMessage: (message) => {
         if (mine !== session) return;
         receive(message, host);
-        // 耐久力の知らせは毎秒届くので、数字の書き換えだけで済ませる
-        if (message.t !== 'hp') render();
+        render();
       },
       onError: fail,
     });
@@ -634,7 +623,20 @@ function navigate(name: string, id: string): boolean {
     case 'lobby': screen = { name: 'lobby', lobby: { kind: id as MatchKind, step: 'choose', code: '', error: '' } }; return true;
     case 'base': leave(); screen = { name: 'base' }; return true;
     case 'maker': leave(); screen = { name: 'maker', notice: '' }; return true;
-    case 'cpu': leave(); show(battleView(randomSeed(), null)); return true;
+    case 'cpu': leave(); show(duelView(randomPlan(randomSeed(), BUDGET), 'cpu', 'defender', TIME_LIMIT + profile.levels.cooling * 30, null)); return true;
+    case 'local': leave(); openBuilder('local'); return true;
+    case 'handover':
+      if (screen.name === 'builder') show(duelView(screen.builder.plan, 'local', 'defender', TIME_LIMIT, null));
+      return true;
+    case 'launch':
+      if (screen.name === 'builder') launch(screen.builder);
+      return true;
+    case 'unit-add':
+      if (screen.name === 'builder') screen.builder.plan.units.push({ ...emptyUnit(), folder: 'appdata', name: 'chrome_update.exe' });
+      return true;
+    case 'unit-remove':
+      if (screen.name === 'builder') screen.builder.plan.units.splice(Number(id), 1);
+      return true;
     case 'buy': updateProfile(buy(profile, id as UpgradeId)); return true;
     case 'play-work': {
       const design = decodeDesign(id);
@@ -661,7 +663,12 @@ function act(name: string, id: string): void {
     case 'tab': view.tab = id as Tab; return;
     case 'open': view.selected = id; return;
     case 'check': view.checked.add(id); return;
-    case 'card': useCard(view, Number(id)); return;
+    case 'remote':
+      if (!view.duel || view.duel.role !== 'attacker' || view.duel.remoteLeft <= 0 || view.duel.cooldown > 0) return;
+      view.duel.remoteLeft--;
+      view.duel.cooldown = REMOTE_COOLDOWN * (profile.levels.wall >= 3 ? 2 : 1);
+      link?.send({ t: 'remote', op: id as RemoteOp });
+      return;
     case 'mark':
       toggle(view.marks, id);
       if (view.online?.kind === 'coop') link?.send({ t: 'mark', id });
@@ -676,9 +683,19 @@ function act(name: string, id: string): void {
       sfx.whisper();
       return;
     case 'again': {
+      const d = view.duel;
+      if (d) {
+        if (d.mode === 'cpu') navigate('cpu', '');
+        else if (d.mode === 'local') openBuilder('local');
+        else {
+          // 役を交代：解除した人が次は仕掛ける
+          link?.send({ t: 'swap' });
+          openBuilder('online');
+        }
+        return;
+      }
       const { online } = view;
-      if (!online) return show(battleView(randomSeed(), null));
-      if (!online.host || online.error) return;
+      if (!online?.host || online.error) return;
       // 協力では担当を入れ替える
       return startMatch(online.kind, online.role);
     }
@@ -728,7 +745,7 @@ app.addEventListener('click', (ev) => {
   act(name, el.dataset.id ?? '');
   render();
   if (name === 'open') document.querySelector('aside')?.scrollIntoView({ block: 'nearest' });
-  if (['home', 'jump', 'daily', 'practice', 'story', 'lobby', 'again', 'base', 'maker', 'cpu', 'play-work'].includes(name)) window.scrollTo(0, 0);
+  if (['home', 'jump', 'daily', 'practice', 'story', 'lobby', 'again', 'base', 'maker', 'cpu', 'local', 'handover', 'launch', 'play-work'].includes(name)) window.scrollTo(0, 0);
 });
 
 document.body.addEventListener('click', (ev) => {
@@ -737,9 +754,13 @@ document.body.addEventListener('click', (ev) => {
   el.closest('.scam')?.remove();
   if (el.dataset.scam !== 'trap' || screen.name !== 'game') return;
   const view = screen.view;
-  if (view.battle) {
-    view.battle.me = damage(view.battle.me, TRAP_DAMAGE);
-    view.message = `それは偽の警告でした。耐久力 -${TRAP_DAMAGE}`;
+  if (view.duel) {
+    // 偽のボタンを押すと、書類が1つ暗号化される
+    if (view.state.encrypted < documents(view.stage).length) {
+      view.state = { ...view.state, encrypted: view.state.encrypted + 1 };
+    }
+    view.message = 'それは偽の警告でした。書類が1つ暗号化されました。';
+    if (view.state.encrypted >= documents(view.stage).length) finishDuel(view, false, '書類がすべて暗号化されました。');
   } else {
     view.state = { ...view.state, turns: view.state.turns + 1, log: [...view.state.log, '偽の警告のボタンが押されました'] };
     view.message = 'それは偽の警告でした。本物の警告は、押させるためのボタンを出しません（手数+1）。';
@@ -773,6 +794,17 @@ app.addEventListener('submit', (ev) => {
   }
   if (screen.name !== 'game') return;
   const view = screen.view;
+  if (form.hasAttribute('data-cmd')) {
+    const input = form.querySelector('input') as HTMLInputElement;
+    const line = input.value;
+    input.value = '';
+    typeCommand(view, line);
+    render();
+    const output = app.querySelector('[data-console]');
+    if (output) output.scrollTop = output.scrollHeight;
+    app.querySelector<HTMLInputElement>('input[name="cmd"]')?.focus();
+    return;
+  }
   if (form.hasAttribute('data-chat')) {
     const input = form.querySelector('input') as HTMLInputElement;
     const text = input.value.trim().slice(0, CHAT_MAX);
@@ -791,6 +823,16 @@ app.addEventListener('submit', (ev) => {
 
 app.addEventListener('change', (ev) => {
   const select = ev.target as HTMLElement;
+  if (screen.name === 'builder' && select.dataset.unit !== undefined) {
+    const unit = screen.builder.plan.units[Number(select.dataset.unit)];
+    if (select instanceof HTMLSelectElement && select.dataset.field) Object.assign(unit, { [select.dataset.field]: select.value });
+    else if (select instanceof HTMLInputElement && select.dataset.extra) {
+      const extra = select.dataset.extra as Unit['extras'][number];
+      unit.extras = select.checked ? [...unit.extras, extra] : unit.extras.filter((e) => e !== extra);
+    }
+    screen.builder.error = '';
+    return render();
+  }
   if (!(select instanceof HTMLSelectElement) || !select.hasAttribute('data-chapter')) return;
   show(chapterView(Number(select.value)));
   render();

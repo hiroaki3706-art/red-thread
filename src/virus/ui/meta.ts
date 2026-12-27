@@ -5,7 +5,7 @@ import { btn, esc } from './html';
 
 export const wallet = (p: Profile) => `<p class="wallet">🪙 ${p.coins} ／ 🏆 ${p.trophies} ／ ${rankName(p.trophies)}</p>`;
 
-export function baseHtml(p: Profile, cpuLevel: number): string {
+export function baseHtml(p: Profile): string {
   const racks = (Object.keys(UPGRADES) as UpgradeId[]).map((id) => {
     const u = UPGRADES[id];
     const level = p.levels[id];
@@ -16,8 +16,8 @@ export function baseHtml(p: Profile, cpuLevel: number): string {
   return `<div class="home"><h1 class="logo small">💻 マイPC</h1>${wallet(p)}
     <div class="window panel"><div class="titlebar">デバイス マネージャー</div><div class="window-body">
       <ul class="racks">${racks}</ul>
-      <p class="note">コインは、問題のクリアや対戦で手に入ります。設備は対戦で効きます。</p></div></div>
-    <div class="row center">${btn('cpu', '', `⚔️ CPU Lv${cpuLevel} に挑む`, 'class="primary"')}${btn('home', '', '🏠 ホームへ戻る')}</div></div>`;
+      <p class="note">コインは、問題のクリアや対戦で手に入ります。設備は対決で効きます。</p></div></div>
+    <div class="row center">${btn('cpu', '', '⚔️ CPUの仕掛けに挑む', 'class="primary"')}${btn('home', '', '🏠 ホームへ戻る')}</div></div>`;
 }
 
 export function makerHtml(p: Profile, notice: string): string {
