@@ -11,6 +11,8 @@ export interface VFile {
   size: string;
   hash: string;
   hidden?: boolean;
+  /** 削除に必要な暗証番号 */
+  lock?: string;
   content?: string;
 }
 
@@ -27,17 +29,23 @@ export interface VProc {
 export interface VStartup {
   id: string;
   name: string;
-  source: 'スタートアップ' | 'タスクスケジューラ';
+  source: 'スタートアップ' | 'タスクスケジューラ' | 'ダウンロードジョブ';
   fileId: string;
   /** 再起動時に作り直すファイル */
   restores?: string[];
   /** 再起動時に有効に戻す自動起動 */
   enables?: string[];
+  /** 通信がつながっている間、消しても取り寄せ直すファイル。通信中は設定を変えられない */
+  fetches?: string[];
 }
 
 export interface Stage {
   title: string;
   brief: string;
+  /** 章の始めにウイルスが話しかけてくる言葉 */
+  greeting: string;
+  /** 仕掛けが効いた時の挑発 */
+  taunt: string;
   files: VFile[];
   procs: VProc[];
   startups: VStartup[];
@@ -55,6 +63,8 @@ export interface State {
   deleted: string[];
   disabled: string[];
   log: string[];
+  online: boolean;
+  unlocked: string[];
   reboots: number;
 }
 

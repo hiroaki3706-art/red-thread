@@ -7,12 +7,15 @@ export function initialState(stage: Stage): State {
     deleted: [],
     disabled: [],
     log: [...stage.log],
+    online: true,
+    unlocked: [],
     reboots: 0,
   };
 }
 
 const copy = (s: State): State => ({
-  procs: { ...s.procs }, deleted: [...s.deleted], disabled: [...s.disabled], log: [...s.log], reboots: s.reboots,
+  procs: { ...s.procs }, deleted: [...s.deleted], disabled: [...s.disabled], log: [...s.log],
+  online: s.online, unlocked: [...s.unlocked], reboots: s.reboots,
 });
 
 const fileOf = (stage: Stage, id: string): VFile => {
@@ -27,6 +30,10 @@ const procName = (stage: Stage, procId: string): string => {
 
 export function setSuspended(stage: Stage, state: State, procId: string, suspended: boolean): Result {
   if (state.procs[procId] === 'stopped') return { state, message: 'すでに終了しています', outcome: 'refused' };
+  const proc = stage.procs.find((p) => p.id === procId);
+  if (proc && fileOf(stage, proc.fileId).kind === 'system') {
+    return { state, message: 'Windowsの中核は一時停止できません', outcome: 'refused' };
+  }
   const next = copy(state);
   next.procs[procId] = suspended ? 'suspended' : 'running';
   next.log.push(`${procName(stage, procId)} を${suspended ? '一時停止' : '再開'}しました`);
@@ -64,15 +71,54 @@ export function deleteFile(stage: Stage, state: State, fileId: string): Result {
   if (file.kind !== 'malware') {
     return { state, message: `${file.name} は正規のファイルでした。PCが正常に動かなくなりました。`, outcome: 'destroyed' };
   }
+  if (file.lock && !state.unlocked.includes(fileId)) {
+    return { state, message: '削除できません。このファイルは暗証番号で保護されています。', outcome: 'refused' };
+  }
   const next = copy(state);
   next.deleted.push(fileId);
   next.log.push(`${file.folder}\\${file.name} を削除しました`);
+  if (fetchDeleted(stage, next)) {
+    return { state: next, message: '……消した直後に、ネットワークから同じファイルが届いた。', outcome: 'revived' };
+  }
   return { state: next, message: '削除しました', outcome: 'ok' };
+}
+
+/** 通信がつながっていて取り寄せの登録が生きていれば、消したファイルが戻る */
+function fetchDeleted(stage: Stage, state: State): boolean {
+  if (!state.online) return false;
+  let fetched = false;
+  stage.startups
+    .filter((s) => !state.disabled.includes(s.id))
+    .forEach((s) => s.fetches?.forEach((id) => {
+      if (!state.deleted.includes(id)) return;
+      state.deleted = state.deleted.filter((d) => d !== id);
+      state.log.push(`「${s.name}」が ${fileOf(stage, id).name} をダウンロードしました`);
+      fetched = true;
+    }));
+  return fetched;
+}
+
+export function toggleNetwork(stage: Stage, state: State): Result {
+  const next = copy(state);
+  next.online = !state.online;
+  next.log.push(`ネットワークを${next.online ? '接続' : '切断'}しました`);
+  fetchDeleted(stage, next);
+  return { state: next, message: next.online ? '接続しました' : '切断しました', outcome: 'ok' };
+}
+
+export function unlock(stage: Stage, state: State, fileId: string, code: string): Result {
+  if (fileOf(stage, fileId).lock !== code.trim()) return { state, message: '暗証番号が違います', outcome: 'refused' };
+  const next = copy(state);
+  next.unlocked.push(fileId);
+  return { state: next, message: '保護が外れました', outcome: 'ok' };
 }
 
 export function toggleStartup(stage: Stage, state: State, startupId: string): Result {
   const entry = stage.startups.find((s) => s.id === startupId);
   if (!entry) return { state, message: '項目がありません', outcome: 'refused' };
+  if (entry.fetches && state.online) {
+    return { state, message: '通信中の項目は変更できません', outcome: 'refused' };
+  }
   const next = copy(state);
   const off = state.disabled.includes(startupId);
   next.disabled = off ? next.disabled.filter((id) => id !== startupId) : [...next.disabled, startupId];
@@ -123,10 +169,13 @@ export function reboot(stage: Stage, state: State): Result {
     launch(entry.fileId, `「${entry.name}」`);
   }
 
+  fetchDeleted(stage, next);
+
   const broken = stage.startups.find((s) => next.disabled.includes(s.id) && fileOf(stage, s.fileId).kind !== 'malware');
   const malwareLeft = stage.files.some((f) => f.kind === 'malware' && !next.deleted.includes(f.id));
   const trapLeft = stage.startups.some(
-    (s) => !next.disabled.includes(s.id) && fileOf(stage, s.fileId).kind === 'malware' && !next.deleted.includes(s.fileId),
+    (s) => !next.disabled.includes(s.id) && fileOf(stage, s.fileId).kind === 'malware'
+      && (Boolean(s.fetches) || !next.deleted.includes(s.fileId)),
   );
   if (!malwareLeft && !trapLeft) {
     return broken
