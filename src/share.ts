@@ -1,46 +1,42 @@
-import { PLAY_URL, SEED_PARAM, TOTAL_CASES } from './constants';
+import { game } from './game/state';
 import { t } from './i18n';
-import { dailyStreak } from './logic/streak';
-import type { RunState } from './types';
+import type { Ending } from './types';
 
-export function challengeUrl(seed: number): string {
-  const url = new URL(PLAY_URL);
-  url.searchParams.set(SEED_PARAM, String(seed));
-  return url.toString();
+const PLAY_URL = import.meta.env.VITE_PLAY_URL || 'https://hiroaki3706-art.github.io/red-thread/';
+
+export function shareText(ending: Ending | null): string {
+  const head =
+    game.mode === 'revolt'
+      ? game.ram > 0
+        ? t('⚠ 第6夜「OSの反乱」を制圧', '⚠ Survived Night 6: The OS Revolts')
+        : t('💀 第6夜「OSの反乱」に敗北', '💀 Lost to Night 6: The OS Revolts')
+      : game.mode === 'daily'
+      ? t(`📅 本日のシフト ${game.dailyKey}`, `📅 Today's Shift ${game.dailyKey}`)
+      : game.mode === 'endless'
+        ? t(`♾️ エンドレス ${Math.floor(game.elapsed)}秒生存`, `♾️ Survived ${Math.floor(game.elapsed)}s in Endless`)
+        : ending
+          ? ending === 'rescue'
+            ? t('🌅 真の結末に到達', '🌅 Reached the true ending')
+            : t('💽 全5夜を生還', '💽 Survived all 5 nights')
+          : t(`💀 第${game.night}夜でブルースクリーン`, `💀 Blue-screened on night ${game.night}`);
+  return `NIGHT SHIFT OS 🖥️\n${head}\n${t('スコア', 'Score')} ${game.score.toLocaleString()} / ${t('最大コンボ', 'Max combo')} ${game.maxCombo}\n${PLAY_URL}`;
 }
 
-/** 挑戦状リンクの事件番号。正しくない値は無視する */
-export function parseChallenge(search: string): number | null {
-  const raw = new URLSearchParams(search).get(SEED_PARAM) ?? '';
-  return /^[1-9]\d{0,5}$/.test(raw) ? Number(raw) : null;
-}
-
-export function buildShareText(run: RunState, clearedDates: readonly string[] = []): string {
-  const c = run.currentCase;
-  if (run.mode === 'daily') {
-    const streak = dailyStreak(clearedDates);
-    const solved = c.contradictions.filter((p) => p.solved).length;
-    const total = c.contradictions.length;
-    return [
-      t(`🔴 RED THREAD — 特別事件 (${c.dailyDate})`, `🔴 RED THREAD — Daily case (${c.dailyDate})`),
-      `${run.solvedCases > 0 ? `${t('事件解決！', 'Solved!')} ${t('ランク', 'Rank')} ${run.ranks?.join('') ?? ''}` : t('迷宮入り…', 'Cold case…')} / ${t('スコア', 'Score')}: ${run.score}`,
-      `${t('暴いた矛盾', 'Lies exposed')}: ${'🔴'.repeat(solved)}${'⚪'.repeat(total - solved)} (${solved}/${total})`,
-      t(`誤リンク: ${c.wrongLinksThisCase}回`, `Wrong links: ${c.wrongLinksThisCase}`),
-      ...(streak >= 2 ? [t(`🔥 ${streak}日連続で解決中`, `🔥 ${streak}-day streak`)] : []),
-      '#REDTHREAD',
-      PLAY_URL,
-    ].join('\n');
+/** 共有メニューがあれば開き、なければコピーする。結果を知らせる文を返す */
+export async function share(text: string): Promise<string> {
+  if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
+    try {
+      await navigator.share({ text });
+      return t('共有しました', 'Shared');
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return '';
+    }
   }
-  return [
-    t('🔴 RED THREAD — 捜査報告', '🔴 RED THREAD — Case report'),
-    t(`解決: ${run.solvedCases}/${TOTAL_CASES}事件 ${run.ranks?.join('') ?? ''}`, `Solved: ${run.solvedCases}/${TOTAL_CASES} ${run.ranks?.join('') ?? ''}`),
-    t(`スコア: ${run.score} / 誤リンク: ${run.totalWrongLinks}回`, `Score: ${run.score} / Wrong links: ${run.totalWrongLinks}`),
-    t(`同じ事件に挑戦する（事件番号 ${run.seed}）`, `Play the same cases (No. ${run.seed})`),
-    '#REDTHREAD',
-    challengeUrl(run.seed),
-  ].join('\n');
-}
-
-export function xPostUrl(text: string): string {
-  return `https://x.com/intent/post?text=${encodeURIComponent(text)}`;
+  try {
+    await navigator.clipboard.writeText(text);
+    return t('結果をコピーしました。SNSに貼り付けてください', 'Copied. Paste it anywhere to share');
+  } catch {
+    window.prompt(t('コピーできませんでした。下の文を選んでコピーしてください', 'Could not copy. Select and copy the text below'), text);
+    return '';
+  }
 }

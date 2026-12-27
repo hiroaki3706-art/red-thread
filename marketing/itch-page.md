@@ -3,47 +3,45 @@
 ## 設定
 | 項目 | 値 |
 |---|---|
-| Title | RED THREAD |
-| Short description | 嘘を赤い糸で撃ち抜く、捜査ボード推理 / Pin the lies. Catch the killer. |
-| Kind of project | HTML（`red-thread-itch.zip` をアップし「This file will be played in the browser」をON） |
+| Title | NIGHT SHIFT OS |
+| Short description | Fling haunted windows into the trash. Survive until 5 AM. / 怪異ウィンドウを投げ飛ばせ |
+| Kind of project | HTML（`night-shift-os-itch.zip` をアップし「This file will be played in the browser」をON） |
 | Viewport | 1280 × 800、Fullscreen button ON、Mobile friendly ON |
-| Pricing | No payments → **Donations（$0 or donate）**、推奨額 $3 |
-| Cover image | `cover-630x500.png`（英語圏向けは `cover-en-630x500.png`） |
-| Screenshots | `screenshot-board.png`、`screenshot-board-en.png` |
-| Genre / Tags | Puzzle / detective, mystery, deduction, roguelite, japanese, english |
-| Language | Japanese, English |
-
-## 説明文
-
-**証言は、嘘をつく。**
-
-コルクボードに貼られた証言と証拠から「食い違う2枚」を見つけ、赤い糸で結ぶ推理ゲームです。
-嘘を崩すと、犯人は弁明を始めます。その弁明も撃ち抜いて、真犯人を告発してください。
-
-- 🔍 事件は毎回組み替わる：5つの事件を勝ち抜く周回型
-- 🧵 偽造された証拠、共犯者の偽証、無実の人の隠し事
-- ⚖️ 最終対決：犯人の反論を証拠で崩せば自白。事件ごとに S〜C のランク
-- 🕵️ 怪しいだけの紛らわしい情報も混ざる
-- 🕸️ 5つの事件を裏で操る黒幕を、自白から集めた手がかりで暴く
-- 🧰 事件を解くたびに捜査ツールを1つ獲得
-- 📅 毎日全員に同じ「本日の特別事件」（過去7日分も遊べる）
-- ✉️ 事件番号つきのリンクで、友だちに同じ事件を挑戦状として送れる
-
-インストール不要。スマホでも遊べます。
+| Pricing | Donations（$0 or donate）、推奨額 $3 |
+| Cover image | `cover-en-630x500.png`（日本向けは `cover-630x500.png`） |
+| Screenshots | `screenshot-board-en.png`、`screenshot-board.png` |
+| Genre / Tags | Action / horror, psychological-horror, roguelite, retro, windows-98, arcade, japanese, english |
+| Language | English, Japanese |
 
 ## Description (English)
 
-**Every statement might be a lie.**
+**At midnight, this PC starts moving on its own.**
 
-Find two cards on the corkboard that cannot both be true, and tie them together with red thread. Break the lie and the culprit starts making excuses. Break those too, then make your accusation.
+Haunted windows keep opening. Grab one, **fling it**, and watch it smash through the others on its way to the trash. Survive until 5 AM.
 
-- 🔍 A roguelite run of 5 murders, reshuffled every time
-- 🧵 Forged evidence, lying accomplices, innocents with secrets
-- ⚖️ Final showdown: break the culprit's comebacks with evidence to force a confession, ranked S to C
-- 🕵️ Suspicious noise that contradicts nothing
-- 🕸️ Gather clues from confessions and unmask the mastermind behind all five cases
-- 🧰 Pick a new investigation tool after each case
-- 📅 One shared daily case, plus the past 7 days
-- ✉️ Send friends a link to play the exact same cases
+- 🗑️ Physics you can feel: throw windows, chain combos, hit OVERDRIVE
+- 🪟 Popups that multiply, errors that run away, fake warnings whose X is a trap
+- 👁 Something behind the screen is watching. Deleting it is your choice
+- 🌅 Two endings
+- ⚠ Night 6: the OS fights back, breaking your trash and hijacking your mouse
+- 💾 Roguelite upgrades between nights
+- 📅 One Today's Shift a day, the same for everyone. Share your score
+- ♾️ Endless mode
 
-Play in your browser. English and Japanese.
+Plays in your browser. No install. English and Japanese.
+
+## 説明文
+
+**深夜0時、このPCは勝手に動きだす。**
+
+次々と開く怪異ウィンドウを掴んで**投げ飛ばし**、ほかの窓を巻き込みながらゴミ箱へ叩き込め。午前5時まで生き延びろ。
+
+- 🗑️ 投げる、巻き込む、コンボをつなぐ
+- 🪟 増えるPOPUP、逃げるエラー、×が罠の偽警告
+- 👁 画面の向こうから誰かが見ている。消すかどうかは、あなた次第
+- 🌅 結末は2つ
+- ⚠ クリア後の第6夜：ゴミ箱が壊れ、マウスが乗っ取られる
+- 💾 夜ごとに常駐ソフトで強化
+- 📅 全員に同じ展開の「本日のシフト」。スコアを共有できる
+
+インストール不要。スマホでも遊べます。

@@ -1,184 +1,106 @@
-export type CardKind = 'testimony' | 'evidence' | 'confession' | 'forged';
+/** [日本語, English] */
+export type Text = readonly [string, string];
 
-export interface StickyNote {
+export type AnomalyKind = 'popup' | 'runaway' | 'mimic' | 'leech' | 'watcher' | 'boss';
+
+export interface AnomalyWin {
   id: string;
-  text: string;
+  kind: AnomalyKind;
+  title: Text;
+  body: Text;
   x: number;
   y: number;
-  rot: number;
+  w: number;
+  h: number;
+  hp: number;
+  maxHp: number;
+  drainRate: number;
+  vx: number;
+  vy: number;
+  frozenTimer: number;
+  revealed: boolean;
+  zIndex: number;
+  age: number;
+  /** 投げられて飛んでいる最中か */
+  flying: boolean;
+  /** この1投ですでにぶつかった相手 */
+  hitIds: string[];
 }
 
-export type AchievementId =
-  | 'first_solve'
-  | 'perfect_case'
-  | 'catch_forgery'
-  | 'expose_accomplice'
-  | 'daily_clear'
-  | 'full_clear'
-  | 'note_taker'
-  | 'zero_miss_run'
-  | 'mastermind';
+export type ToolId = 'kill' | 'freeze' | 'firewall' | 'purge' | 'scan';
 
-export interface AchievementDef {
-  id: AchievementId;
-  title: string;
-  icon: string;
-  desc: string;
-}
-
-export interface Suspect {
-  id: string;
-  name: string;
-  role: string;
-  color: string;
-  initials: string;
-  styleIdx: number;
-  isCulprit: boolean;
-  isRedHerring: boolean;
-  isAccomplice: boolean;
-  cleared: boolean;
-  brokenCount: number;
-}
-
-export interface EvidenceCard {
-  id: string;
-  kind: CardKind;
-  title: string;
-  body: string;
-  timestamp?: string;
-  suspectIds: string[];
-  layer: number;
-  unlocked: boolean;
-  x: number;
-  y: number;
-  rot: number;
-  isLie: boolean;
-  isForged?: boolean;
-  solved: boolean;
-  /** そのカードが主張する事実。食い違いの判定に使う */
-  claims: Claim[];
-}
-
-/** 犯行時刻を基準にした事実の主張 */
-export type Claim =
-  | { type: 'at'; who: string; room: string }
-  | { type: 'notAt'; who: string; room: string }
-  | { type: 'alone'; who: string; room: string }
-  | { type: 'emptyRoom'; room: string }
-  | { type: 'did'; who: string; deed: Deed }
-  | { type: 'didNot'; who: string; deed: Deed }
-  | { type: 'recording'; id: string }
-  | { type: 'invalidRecording'; id: string };
-
-export type Deed = 'enterCrimeRoom' | 'useDevice' | 'touchWeapon' | 'callWitness' | 'changeClothes' | 'metVictim' | 'openSafe' | 'prepareWeapon' | 'talkVictim' | 'hurtAtDinner';
-
-export interface ContradictionPair {
-  id: string;
-  cardA: string;
-  cardB: string;
-  title: string;
-  explanation: string;
-  retort?: string;
-  targetSuspectId: string;
-  unlocksLayer: number;
-  clearsSuspectId?: string;
-  tag?: 'alibi' | 'forgery' | 'accomplice' | 'redherring' | 'fatal';
-  isFatal: boolean;
-  solved: boolean;
-}
-
-export type PerkId =
-  | 'polygraph'
-  | 'crosscheck'
-  | 'lockdown'
-  | 'instinct'
-  | 'interrogate'
-  | 'autoclear'
-  | 'backup'
-  | 'reputation';
-
-export interface PerkDef {
-  id: PerkId;
+export interface ToolDef {
+  id: ToolId;
+  key: string;
   name: string;
   icon: string;
-  kind: 'active' | 'passive';
-  desc: string;
+  cost: number;
+  cooldown: number;
+  desc: Text;
+  targeting: boolean;
 }
 
-export interface CaseData {
-  caseNum: number;
-  seed: number;
-  settingTitle: string;
-  settingDesc: string;
-  victimName: string;
-  crimeTime: string;
-  /** 古い保存データには無い */
-  confession?: string;
-  crimeRoom: string;
-  weapon: string;
-  suspects: Suspect[];
-  cards: EvidenceCard[];
-  contradictions: ContradictionPair[];
-  notes: StickyNote[];
-  isDaily?: boolean;
-  dailyDate?: string;
-  maxTurns: number;
-  turnsLeft: number;
-  wrongLinksThisCase: number;
-  perkUsedThisCase: Partial<Record<PerkId, boolean>>;
-  highlightedHintCardId: string | null;
+export type UpgradeId =
+  | 'magnet_trash'
+  | 'overclock'
+  | 'adblocker'
+  | 'cryo_freeze'
+  | 'chain_kill'
+  | 'backup_ram'
+  | 'cursor_lock'
+  | 'safe_mode'
+  | 'long_combo';
+
+export interface UpgradeDef {
+  id: UpgradeId;
+  name: Text;
+  icon: string;
+  desc: Text;
 }
 
-export interface RunState {
-  mode: 'campaign' | 'daily';
-  seed: number;
-  caseNum: number;
-  credibility: number;
-  maxCredibility: number;
-  score: number;
-  perks: PerkId[];
-  solvedCases: number;
-  perfectCases: number;
-  totalWrongLinks: number;
-  currentCase: CaseData;
-  /** 再開時に戻る画面 */
-  phase: RunPhase;
-  /** 解決した事件のランクを順に記録（古い保存データには無い） */
-  ranks?: Rank[];
-  showdown?: ShowdownState;
-  /** 自白で得た黒幕の手がかり（特徴の番号） */
-  clues?: number[];
-  /** 黒幕の告発結果。未告発なら無い */
-  mastermindCaught?: boolean;
-  lastCleared: ClearedInfo | null;
-  draftOptions: PerkId[];
+export interface NightDef {
+  title: Text;
+  durationSec: number;
+  spawnIntervalSec: number;
+  maxConcurrent: number;
+  pool: AnomalyKind[];
+  hasBoss?: boolean;
+  /** 勤務の途中に割り込むメッセージ（at は進行率 0〜1） */
+  messages: { at: number; text: Text }[];
 }
 
-export type RunPhase = 'board' | 'showdown' | 'caseClear' | 'perkDraft' | 'mastermind';
-
-export interface ShowdownState {
-  round: number;
-  misses: number;
+export interface LoreLog {
+  night: number;
+  filename: string;
+  title: Text;
+  body: Text;
 }
 
+export type Mode = 'campaign' | 'endless' | 'daily' | 'revolt';
+
+/** 第6夜で OS が仕掛けてくる妨害 */
+export type Hazard = 'jam' | 'mirror';
+export type Ending = 'format' | 'rescue';
 export type Rank = 'S' | 'A' | 'B' | 'C';
 
-export interface ClearedInfo {
-  rank?: Rank;
-  /** 決め手を暴けなかった時は空 */
-  confession?: string;
-  caseNum: number;
-  culprit: Suspect;
-  scoreGained: number;
-  perfect: boolean;
-  turnsBonus: number;
+export interface MetaStats {
+  bestNight: number;
+  wins: number;
+  totalShredded: number;
+  bestEndlessSec: number;
+  bestCombo: number;
+  bestScore: number;
+  unlockedLogs: number[];
+  endings: Ending[];
+  daily: { date: string; score: number } | null;
+  revoltCleared: boolean;
 }
 
-export interface MetaStats {
-  runs: number;
-  wins: number;
-  bestScore: number;
-  totalSolved: number;
-  achievements: AchievementId[];
-  dailyClearedDates: string[];
+/** 夜の開始時点で保存する、キャンペーンの続き */
+export interface RunSave {
+  night: number;
+  upgrades: UpgradeId[];
+  score: number;
+  watcherKills: number;
+  watcherSeen: number;
 }

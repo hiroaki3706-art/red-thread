@@ -1,31 +1,23 @@
+import type { Text } from './types';
+
+const LANG_KEY = 'nightshift-lang';
 export type Lang = 'ja' | 'en';
 
-const LANG_KEY = 'redthread-lang';
+const saved = localStorage.getItem(LANG_KEY);
+let lang: Lang = saved === 'ja' || saved === 'en' ? saved : navigator.language.startsWith('ja') ? 'ja' : 'en';
+apply();
 
-const isLang = (v: unknown): v is Lang => v === 'ja' || v === 'en';
-
-/** URL指定 → 前回の選択 → ブラウザの言語 の順で決める */
-function detect(): Lang {
-  if (typeof window === 'undefined') return 'ja';
-  const fromUrl = new URLSearchParams(location.search).get('lang');
-  try {
-    if (isLang(fromUrl)) localStorage.setItem(LANG_KEY, fromUrl);
-    const saved = fromUrl ?? localStorage.getItem(LANG_KEY);
-    if (isLang(saved)) return saved;
-  } catch {
-    if (isLang(fromUrl)) return fromUrl;
-  }
-  return navigator.language.startsWith('ja') ? 'ja' : 'en';
+function apply(): void {
+  document.documentElement.lang = lang;
+  document.title = lang === 'ja' ? 'NIGHT SHIFT OS — 深夜の怪異駆除デスクトップ' : 'NIGHT SHIFT OS — Haunted Desktop Exorcism';
 }
 
-/** 読み込み時に一度だけ決める。切り替えは再読み込みで反映する */
-export const LANG: Lang = detect();
+export const getLang = (): Lang => lang;
+export const tr = (text: Text): string => text[lang === 'ja' ? 0 : 1];
+export const t = (ja: string, en: string): string => (lang === 'ja' ? ja : en);
 
-export const t = (ja: string, en: string): string => (LANG === 'ja' ? ja : en);
-
-export function switchLang(): void {
-  const next: Lang = LANG === 'ja' ? 'en' : 'ja';
-  const url = new URL(location.href);
-  url.searchParams.set('lang', next);
-  location.replace(url);
+export function toggleLang(): void {
+  lang = lang === 'ja' ? 'en' : 'ja';
+  localStorage.setItem(LANG_KEY, lang);
+  apply();
 }

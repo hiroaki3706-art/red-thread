@@ -1,215 +1,212 @@
-import { t } from './i18n';
-import type { AchievementDef, AchievementId, PerkDef, PerkId } from './types';
+import type { LoreLog, NightDef, Text, ToolDef, ToolId, UpgradeDef, UpgradeId } from './types';
 
-export interface SettingDef {
-  id: string;
-  title: string;
-  desc: string;
-  rooms: string[];
-  weapons: string[];
-  victims: string[];
-}
-
-export const SETTINGS: SettingDef[] = [
-  {
-    id: 'manor',
-    title: t('霧の洋館・書斎', 'Misty Manor'),
-    desc: t('嵐で孤立した山荘の書斎で、当主が密室の状態で倒れていた。', 'A storm has cut off the mountain lodge. The master of the house lies dead in a locked room.'),
-    rooms: [t('書斎', 'Study'), t('温室', 'Greenhouse'), t('ワインセラー', 'Wine Cellar'), t('図書室', 'Library'), t('食堂', 'Dining Hall'), t('玄関ホール', 'Entrance Hall'), t('音楽室', 'Music Room'), t('撞球室', 'Billiard Room')],
-    weapons: [t('真鍮の燭台', 'brass candlestick'), t('銀のペーパーナイフ', 'silver letter opener'), t('毒入りブランデー', 'poisoned brandy')],
-    victims: [t('黒田 厳一郎（当主）', 'Genichiro Kuroda (head of house)'), t('黒田 冴子（前妻）', 'Saeko Kuroda (ex-wife)')],
+export const TOOLS: Record<ToolId, ToolDef> = {
+  kill: {
+    id: 'kill', key: '1', name: 'TASK KILL', icon: '⚡', cost: 25, cooldown: 2, targeting: true,
+    desc: ['次にクリックした怪異に1ダメージ', 'Deal 1 damage to the next anomaly you click'],
   },
-  {
-    id: 'museum',
-    title: t('深夜の私立美術館', 'Midnight Museum'),
-    desc: t('閉館後の展示室で、著名な鑑定士が警備網をすり抜けた何者かに襲われた。', 'After closing time, a renowned appraiser was attacked by someone who slipped past security.'),
-    rooms: [t('中央展示室', 'Main Gallery'), t('修復室', 'Restoration Lab'), t('収蔵庫', 'Vault'), t('館長室', 'Director\'s Office'), t('監視室', 'Security Room'), t('中庭テラス', 'Courtyard Terrace'), t('版画室', 'Print Room'), t('搬入口', 'Loading Dock')],
-    weapons: [t('大理石の胸像', 'marble bust'), t('額縁のワイヤー', 'picture-frame wire'), t('彫刻用のノミ', 'sculpting chisel')],
-    victims: [t('白石 宗像（主席鑑定士）', 'Munakata Shiraishi (chief appraiser)'), t('藤堂 雅人（パトロン）', 'Masato Todo (patron)')],
+  freeze: {
+    id: 'freeze', key: '2', name: 'FREEZE.EXE', icon: '❄️', cost: 30, cooldown: 8, targeting: false,
+    desc: ['全怪異を5秒間凍結する', 'Freeze every anomaly for 5 seconds'],
   },
-  {
-    id: 'train',
-    title: t('豪華寝台列車・極星号', 'The Polaris Night Train'),
-    desc: t('雪山を走る夜行特級の個室車両で、密約を握る実業家が命を落とした。', 'On a luxury sleeper crossing snowy mountains, a businessman holding a secret deal has died.'),
-    rooms: [t('一等個室A', 'Suite A'), t('食堂車', 'Dining Car'), t('展望ラウンジ', 'Observation Lounge'), t('機関室前デッキ', 'Engine Deck'), t('車掌室', 'Conductor\'s Room'), t('荷物室', 'Baggage Car'), t('バーラウンジ', 'Bar Lounge'), t('一等個室B', 'Suite B')],
-    weapons: [t('氷のアイスピック', 'ice pick'), t('重い真鍮スパナ', 'heavy brass wrench'), t('睡眠薬入り紅茶', 'drugged tea')],
-    victims: [t('神崎 龍二（投資家）', 'Ryuji Kanzaki (investor)'), t('橘 玲子（新聞記者）', 'Reiko Tachibana (journalist)')],
+  firewall: {
+    id: 'firewall', key: '3', name: 'FIREWALL', icon: '🛡️', cost: 35, cooldown: 11, targeting: false,
+    desc: ['RAMを18%回復し、4秒間ダメージを遮断', 'Restore 18% RAM and block damage for 4 seconds'],
   },
-  {
-    id: 'penthouse',
-    title: t('高層ペントハウス', 'Skyline Penthouse'),
-    desc: t('セキュリティ完備の最上階パーティ会場。停電の隙に秘密が闇に葬られた。', 'A top-floor party with airtight security. During a blackout, a secret was buried in the dark.'),
-    rooms: [t('メインサロン', 'Grand Salon'), t('サーバールーム', 'Server Room'), t('VIPラウンジ', 'VIP Lounge'), t('キッチン', 'Kitchen'), t('屋上テラス', 'Rooftop Terrace'), t('執務室', 'Office'), t('シアタールーム', 'Home Theater'), t('ゲストルーム', 'Guest Room')],
-    weapons: [t('クリスタルデキャンタ', 'crystal decanter'), t('セキュリティワイヤー', 'security cable'), t('希少な毒薬アンプル', 'vial of rare poison')],
-    victims: [t('西園寺 誠（IT企業CEO）', 'Makoto Saionji (tech CEO)'), t('氷室 薫（顧問弁護士）', 'Kaoru Himuro (lawyer)')],
+  purge: {
+    id: 'purge', key: '4', name: 'PURGE_ALL', icon: '💥', cost: 45, cooldown: 13, targeting: false,
+    desc: ['POPUPを全消去し、他に1ダメージ（視線には効かない）', 'Erase all popups, 1 damage to the rest (not the eyes)'],
   },
-  {
-    id: 'island',
-    title: t('孤島の観測研究所', 'Island Research Station'),
-    desc: t('連絡船が途絶えた絶海の研究所。機密データと共に主任研究員が殺害された。', 'No ferry can reach the island lab. The lead researcher was killed along with classified data.'),
-    rooms: [t('第1実験室', 'Lab 1'), t('観測ドーム', 'Observatory Dome'), t('低温保管庫', 'Cold Storage'), t('通信室', 'Radio Room'), t('医務室', 'Infirmary'), t('地下発電室', 'Generator Room'), t('資料室', 'Archive'), t('食料庫', 'Pantry')],
-    weapons: [t('液体窒素ボンベ', 'liquid nitrogen tank'), t('医療用メス', 'scalpel'), t('特殊合金レンチ', 'alloy wrench')],
-    victims: [t('鷹司 博士（所長）', 'Dr. Takatsukasa (director)'), t('蓮見 蓮（主任研究員）', 'Ren Hasumi (lead researcher)')],
-  },
-];
-
-export interface SuspectTemplate {
-  name: string;
-  role: string;
-  color: string;
-  initials: string;
-  styleIdx: number;
-}
-
-export const SUSPECT_POOL: SuspectTemplate[] = [
-  { name: t('霧島 玲央', 'Reo Kirishima'), role: t('秘書', 'Secretary'), color: '#e63946', initials: 'KR', styleIdx: 0 },
-  { name: t('九条 綾香', 'Ayaka Kujo'), role: t('資産家令嬢', 'Heiress'), color: '#4cc9f0', initials: 'KA', styleIdx: 1 },
-  { name: t('佐伯 健吾', 'Kengo Saeki'), role: t('元刑事', 'Ex-Detective'), color: '#f4a261', initials: 'SK', styleIdx: 2 },
-  { name: t('真壁 透', 'Toru Makabe'), role: t('主治医', 'Family Doctor'), color: '#2a9d8f', initials: 'MT', styleIdx: 3 },
-  { name: t('御影 雫', 'Shizuku Mikage'), role: t('美術商', 'Art Dealer'), color: '#b5838d', initials: 'MS', styleIdx: 1 },
-  { name: t('伊吹 剛', 'Go Ibuki'), role: t('警備主任', 'Security Chief'), color: '#e9c46a', initials: 'IG', styleIdx: 2 },
-  { name: t('蒼井 美咲', 'Misaki Aoi'), role: t('研究者', 'Researcher'), color: '#72efdd', initials: 'AM', styleIdx: 0 },
-  { name: t('堂本 陣', 'Jin Domoto'), role: t('顧問弁護士', 'Attorney'), color: '#ff758f', initials: 'DJ', styleIdx: 3 },
-  { name: t('榊 原一', 'Genichi Sakaki'), role: t('執事', 'Butler'), color: '#a8dadc', initials: 'SH', styleIdx: 2 },
-  { name: t('如月 蓮', 'Ren Kisaragi'), role: t('フリー記者', 'Freelance Reporter'), color: '#ffb703', initials: 'KL', styleIdx: 0 },
-  { name: t('水無月 凛', 'Rin Minazuki'), role: t('修復師', 'Restorer'), color: '#cdb4db', initials: 'MR', styleIdx: 1 },
-  { name: t('黒羽 誠', 'Makoto Kurobane'), role: t('システム技師', 'System Engineer'), color: '#90be6d', initials: 'KM', styleIdx: 3 },
-];
-
-export const PERKS: Record<PerkId, PerkDef> = {
-  polygraph: {
-    id: 'polygraph',
-    name: t('嘘発見器', 'Lie Detector'),
-    icon: '📟',
-    kind: 'active',
-    desc: t('1事件に1回、未解決の「嘘の証言」カードを1枚ハイライトする。', 'Once per case, highlights one unsolved lie.'),
-  },
-  crosscheck: {
-    id: 'crosscheck',
-    name: t('タイムライン照合', 'Timeline Check'),
-    icon: '⏱️',
-    kind: 'active',
-    desc: t('1事件に1回、未解決の矛盾ペア1組の片方のカードを点滅させる。', 'Once per case, flashes one card of an unsolved contradiction.'),
-  },
-  lockdown: {
-    id: 'lockdown',
-    name: t('現場封鎖', 'Lockdown'),
-    icon: '🚧',
-    kind: 'passive',
-    desc: t('毎事件の制限ターン+2。じっくり矛盾を探せる。', '+2 turns every case. Take your time.'),
-  },
-  instinct: {
-    id: 'instinct',
-    name: t('刑事の勘', 'Hunch'),
-    icon: '⚡',
-    kind: 'passive',
-    desc: t('毎事件、最初の誤リンク1回のターン消費を無効化する。', 'Your first wrong link each case costs no turn.'),
-  },
-  interrogate: {
-    id: 'interrogate',
-    name: t('徹底尋問', 'Grilling'),
-    icon: '🔦',
-    kind: 'passive',
-    desc: t('矛盾を1つ暴くたびに残りターン+1。', '+1 turn for every contradiction you expose.'),
-  },
-  autoclear: {
-    id: 'autoclear',
-    name: t('アリバイ裏取り', 'Background Check'),
-    icon: '📋',
-    kind: 'passive',
-    desc: t('事件開始時、無実の容疑者1名を自動で「白」判定にする。', 'Each case starts with one innocent suspect cleared.'),
-  },
-  backup: {
-    id: 'backup',
-    name: t('鑑識の応援', 'Forensic Backup'),
-    icon: '🔬',
-    kind: 'passive',
-    desc: t('事件開始時、無実を裏付ける追加の客観証拠を1枚開示する。', 'Each case starts with an extra piece of evidence backing an innocent.'),
-  },
-  reputation: {
-    id: 'reputation',
-    name: t('名探偵の威光', 'Sleuth\'s Fame'),
-    icon: '🏅',
-    kind: 'passive',
-    desc: t('獲得時に最大信頼度+1＆信頼度1回復。事件解決スコア+25%。', '+1 max trust and heal 1. +25% case score.'),
+  scan: {
+    id: 'scan', key: '5', name: 'SCANNER', icon: '🔍', cost: 15, cooldown: 5, targeting: false,
+    desc: ['偽警告の罠を解除し、全怪異を2秒止める', 'Disarm mimics and stall everything for 2 seconds'],
   },
 };
 
-export function suspectSvg(color: string, styleIdx: number): string {
-  const hat =
-    styleIdx === 2
-      ? `<path d="M18 22 L46 22 L41 13 L23 13 Z" fill="#181414"/><rect x="14" y="21" width="36" height="3.5" rx="1.5" fill="#181414"/>`
-      : styleIdx === 1
-        ? `<path d="M20 28 C20 14, 44 14, 44 28 L46 38 L18 38 Z" fill="#181414"/>`
-        : '';
-  const glasses =
-    styleIdx === 3
-      ? `<rect x="23" y="27" width="7" height="5" rx="1" fill="none" stroke="${color}" stroke-width="1.5"/><rect x="34" y="27" width="7" height="5" rx="1" fill="none" stroke="${color}" stroke-width="1.5"/><line x1="30" y1="29.5" x2="34" y2="29.5" stroke="${color}" stroke-width="1.5"/>`
-      : '';
-  return `<svg viewBox="0 0 64 64" class="portrait-svg" aria-hidden="true">
-    <rect width="64" height="64" rx="4" fill="#231d1a"/>
-    <circle cx="32" cy="32" r="24" fill="${color}" opacity="0.18"/>
-    <path d="M12 64 C14 47, 50 47, 52 64 Z" fill="#181414"/>
-    <path d="M26 48 L32 55 L38 48" fill="none" stroke="${color}" stroke-width="2"/>
-    <circle cx="32" cy="30" r="11" fill="#181414"/>
-    ${hat}
-    ${glasses}
-  </svg>`;
-}
+export const TOOL_IDS = Object.keys(TOOLS) as ToolId[];
 
-export const ACHIEVEMENTS: Record<AchievementId, AchievementDef> = {
-  first_solve: {
-    id: 'first_solve',
-    title: t('最初の真実', 'First Truth'),
-    icon: '🔍',
-    desc: t('初めて事件を解決し、真犯人を逮捕する。', 'Solve your first case.'),
+export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
+  magnet_trash: {
+    id: 'magnet_trash', icon: '🧲', name: ['磁気シュレッダー', 'Magnetic Shredder'],
+    desc: ['ゴミ箱で破壊するたびRAM+4%', 'Each shred restores 4% RAM'],
   },
-  perfect_case: {
-    id: 'perfect_case',
-    title: t('完璧なる推理', 'Flawless'),
-    icon: '✨',
-    desc: t('誤リンク0回かつ致命的矛盾を暴いて事件を解決する。', 'Solve a case with no wrong links after exposing the fatal lie.'),
+  overclock: {
+    id: 'overclock', icon: '⚙️', name: ['CPUオーバークロック', 'CPU Overclock'],
+    desc: ['CPUの回復速度+35%', 'CPU regenerates 35% faster'],
   },
-  catch_forgery: {
-    id: 'catch_forgery',
-    title: t('偽装工作の看破', 'Forgery Buster'),
-    icon: '🎞️',
-    desc: t('改ざん・偽造された提出証拠の矛盾を暴く。', 'Expose forged evidence.'),
+  adblocker: {
+    id: 'adblocker', icon: '🚫', name: ['広告ブロッカーv98', 'AdBlock 98'],
+    desc: ['POPUPとRUNAWAYのダメージ半減', 'Popups and runaways drain half as much'],
   },
-  expose_accomplice: {
-    id: 'expose_accomplice',
-    title: t('共犯者の自白', 'Accomplice Exposed'),
-    icon: '🤝',
-    desc: t('犯人を庇う共犯者の偽証を暴く。', 'Break an accomplice covering for the culprit.'),
+  cryo_freeze: {
+    id: 'cryo_freeze', icon: '🧊', name: ['極低温ドライバ', 'Cryo Driver'],
+    desc: ['FREEZEが5秒→8秒', 'FREEZE lasts 8 seconds instead of 5'],
   },
-  note_taker: {
-    id: 'note_taker',
-    title: t('現場のメモ魔', 'Note Taker'),
-    icon: '📝',
-    desc: t('捜査ボードに付箋メモを貼り付ける。', 'Pin a sticky note to the board.'),
+  chain_kill: {
+    id: 'chain_kill', icon: '🔗', name: ['連鎖プロセス終了', 'Chain Terminate'],
+    desc: ['ツールで破壊するとCPU+12', 'Tool kills refund 12 CPU'],
   },
-  daily_clear: {
-    id: 'daily_clear',
-    title: t('本日の名探偵', 'Sleuth of the Day'),
-    icon: '📅',
-    desc: t('デイリー特別事件をクリアする。', 'Clear a daily case.'),
+  backup_ram: {
+    id: 'backup_ram', icon: '💾', name: ['増設メモリ 64MB', 'Extra 64MB RAM'],
+    desc: ['最大RAMが120%になる', 'Maximum RAM becomes 120%'],
   },
-  full_clear: {
-    id: 'full_clear',
-    title: t('赤い糸の終着点', 'End of the Thread'),
-    icon: '🏆',
-    desc: t('キャンペーン全5事件を完全制覇する。', 'Clear all 5 campaign cases.'),
+  cursor_lock: {
+    id: 'cursor_lock', icon: '🎯', name: ['ポインタ捕捉パッチ', 'Pointer Lock Patch'],
+    desc: ['逃げる怪異の速度-55%', 'Runaways flee 55% slower'],
   },
-  mastermind: {
-    id: 'mastermind',
-    title: t('糸の先にいた者', 'The Weaver Unmasked'),
-    icon: '🕸️',
-    desc: t('5事件を裏で操っていた黒幕を暴く。', 'Unmask the mastermind behind all five cases.'),
+  safe_mode: {
+    id: 'safe_mode', icon: '🛟', name: ['緊急セーフモード', 'Safe Mode'],
+    desc: ['1夜に1回、RAM0でもRAM40%で復帰', 'Once per night, reboot with 40% RAM instead of dying'],
   },
-  zero_miss_run: {
-    id: 'zero_miss_run',
-    title: t('神域の洞察眼', 'All-Seeing'),
-    icon: '👁️',
-    desc: t('誤リンク0回のまま全5事件をクリアする。', 'Clear all 5 cases without a single wrong link.'),
+  long_combo: {
+    id: 'long_combo', icon: '🔥', name: ['残像キャッシュ', 'Afterimage Cache'],
+    desc: ['コンボの受付時間が3秒→5秒', 'Combo window grows from 3 to 5 seconds'],
   },
 };
+
+export const UPGRADE_IDS = Object.keys(UPGRADES) as UpgradeId[];
+
+export const NIGHTS: NightDef[] = [
+  {
+    title: ['第1夜：深夜のメンテナンス', 'Night 1: Maintenance'],
+    durationSec: 50, spawnIntervalSec: 2.6, maxConcurrent: 6, pool: ['popup', 'popup', 'runaway'],
+    messages: [
+      { at: 0.35, text: ['引き継ぎ：ウィンドウは掴んで投げると巻き込めるぞ', 'Handover: throw a window and it takes others with it'] },
+      { at: 0.75, text: ['……聞こえますか', '...can you hear me?'] },
+    ],
+  },
+  {
+    title: ['第2夜：偽りの警告窓', 'Night 2: False Alarms'],
+    durationSec: 55, spawnIntervalSec: 2.3, maxConcurrent: 7, pool: ['popup', 'runaway', 'mimic', 'popup'],
+    messages: [
+      { at: 0.2, text: ['その×は本物じゃない', 'That X is not a real X.'] },
+      { at: 0.7, text: ['あなたの前にも、ここに座っていた人がいます', 'Someone sat in your chair before you.'] },
+    ],
+  },
+  {
+    title: ['第3夜：メモリを喰う影', 'Night 3: Memory Eaters'],
+    durationSec: 60, spawnIntervalSec: 2.1, maxConcurrent: 8, pool: ['popup', 'runaway', 'mimic', 'leech'],
+    messages: [
+      { at: 0.25, text: ['出して', 'Let me out.'] },
+      { at: 0.65, text: ['帰り方を忘れました', 'I forgot how to go home.'] },
+    ],
+  },
+  {
+    title: ['第4夜：画面の向こうの視線', 'Night 4: The Eyes'],
+    durationSec: 65, spawnIntervalSec: 1.9, maxConcurrent: 8, pool: ['popup', 'runaway', 'mimic', 'leech', 'watcher'],
+    messages: [
+      { at: 0.1, text: ['目は、敵じゃない。放っておけば帰る', 'The eyes are not your enemy. Leave them and they go.'] },
+      { at: 0.6, text: ['見ているのは、心配だからです', 'I watch because I am worried about you.'] },
+    ],
+  },
+  {
+    title: ['第5夜：KERNEL_PANIC', 'Night 5: KERNEL_PANIC'],
+    durationSec: 80, spawnIntervalSec: 1.8, maxConcurrent: 9, pool: ['popup', 'runaway', 'mimic', 'leech', 'watcher'],
+    hasBoss: true,
+    messages: [
+      { at: 0.55, text: ['あれを倒しても、私を消さないで', 'When you fight it, please do not delete me.'] },
+      { at: 0.9, text: ['もうすぐ朝です', 'It is almost morning.'] },
+    ],
+  },
+];
+
+export const ENDLESS_NIGHT: NightDef = {
+  title: ['エンドレス監視', 'Endless Watch'],
+  durationSec: Number.POSITIVE_INFINITY, spawnIntervalSec: 2.3, maxConcurrent: 11,
+  pool: ['popup', 'popup', 'runaway', 'mimic', 'leech', 'watcher'], messages: [],
+};
+
+export const DAILY_NIGHT: NightDef = {
+  title: ['本日のシフト', "Today's Shift"],
+  durationSec: 90, spawnIntervalSec: 1.6, maxConcurrent: 10,
+  pool: ['popup', 'popup', 'runaway', 'mimic', 'leech', 'watcher'], messages: [],
+};
+
+export const REVOLT_NIGHT: NightDef = {
+  title: ['第6夜：OSの反乱', 'Night 6: The OS Revolts'],
+  durationSec: 90, spawnIntervalSec: 2, maxConcurrent: 9,
+  pool: ['popup', 'popup', 'runaway', 'mimic', 'leech'],
+  messages: [
+    { at: 0.03, text: ['今度は、私があなたを試します', 'This time, I am the one testing you.'] },
+    { at: 0.5, text: ['その手は、本当にあなたの手？', 'Is that hand really yours?'] },
+    { at: 0.9, text: ['……また、明日', '...see you tomorrow.'] },
+  ],
+};
+
+export const LORE_LOGS: LoreLog[] = [
+  {
+    night: 1, filename: 'shift_001.log', title: ['前任者の引き継ぎメモ', "Predecessor's handover note"],
+    body: [
+      '「0時を過ぎると、使っていないはずのダイアログが勝手に開く。絶対に『OK』を押すな。増えるぞ。掴んでゴミ箱に放り込め。」',
+      '"After midnight, dialogs open on their own. Never press OK — they multiply. Grab them and throw them in the trash."',
+    ],
+  },
+  {
+    night: 2, filename: 'warning_002.log', title: ['削除されたエラー報告', 'Deleted error report'],
+    body: [
+      '「システムのふりをした偽ウィンドウがいる。×を押したらPCが悲鳴を上げた。SCANNERを通すか、ゴミ箱へ。」',
+      '"Some windows pretend to be the system. I hit X and the PC screamed. Scan them, or trash them."',
+    ],
+  },
+  {
+    night: 3, filename: 'mem_dump_003.log', title: ['午前3時のメモリダンプ', '3 AM memory dump'],
+    body: [
+      '「膨らむウィンドウがメモリを喰う。叩くなら2回。ゴミ箱なら1回だ。」',
+      '"The swelling ones eat memory. Hit them twice, or shred them once."',
+    ],
+  },
+  {
+    night: 4, filename: 'cam_log_004.log', title: ['監視カメラと目玉', 'The camera and the eye'],
+    body: [
+      '「あの目は俺だ。いや、俺になる前の誰かだ。消すたびに、声が遠くなる。一度も消さずに朝を迎えられたなら、連れて帰れるかもしれない。」',
+      '"That eye is me. Or whoever it was before me. Each time you delete it, the voice gets farther away. Reach morning without deleting it once, and you might bring them home."',
+    ],
+  },
+  {
+    night: 5, filename: 'root_truth_005.log', title: ['管理者権限・最終記録', 'Root access: final record'],
+    body: [
+      '「KERNEL_PANICは、ここに閉じ込められた夜勤者たちの悲鳴の塊だ。夜明けにできることは2つ。全部消すか、呼び戻すか。」',
+      '"KERNEL_PANIC is every trapped night worker screaming at once. At dawn you can do one of two things: erase it all, or call them back."',
+    ],
+  },
+];
+
+export const POPUP_TEXTS: { title: Text; body: Text }[] = [
+  {
+    title: ['おめでとうございます！', 'CONGRATULATIONS!'],
+    body: ['あなたは100万人目の深夜勤務者です！', 'You are our 1,000,000th night worker!'],
+  },
+  {
+    title: ['無料メモリ最適化.exe', 'FREE_RAM_BOOST.exe'],
+    body: ['PCが危険です！今すぐスキャンを開始！', 'Your PC is at risk! Start a scan now!'],
+  },
+  {
+    title: ['未読メッセージ (1)', 'Unread message (1)'],
+    body: ['「後ろ、振り向かないで。」— 送信元: UNKNOWN', '"Don\'t turn around." — From: UNKNOWN'],
+  },
+  {
+    title: ['ドライバ更新', 'Driver update'],
+    body: ['不明なデバイス「HUMAN_SOUL」が接続されました。', 'New device detected: HUMAN_SOUL.'],
+  },
+  {
+    title: ['利用規約の更新', 'Terms updated'],
+    body: ['第7条：退勤はできません。', 'Section 7: You may not clock out.'],
+  },
+];
+
+export const MIMIC_TEXTS: { title: Text; body: Text }[] = [
+  {
+    title: ['SYSTEM32_ALERT', 'SYSTEM32_ALERT'],
+    body: ['重大なエラー。右上の×で閉じてください。', 'Critical error. Please close with the X.'],
+  },
+  {
+    title: ['管理者からの警告', 'ADMIN_WARNING'],
+    body: ['この窓は安全です。×を押してください。', 'This window is safe. Go ahead, press X.'],
+  },
+];
+
+export const LEECH_LINES: Text[] = [
+  ['メモリ領域を侵食中… 0x00F4A9', 'Consuming memory... 0x00F4A9'],
+  ['助けテ…コノ画面ハ狭い…', 'Help... this screen is so small...'],
+  ['CPU温度上昇中… 強制終了不能', 'CPU heating up... cannot terminate'],
+];

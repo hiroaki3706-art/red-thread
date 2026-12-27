@@ -1,6 +1,11 @@
-const MUTE_KEY = 'redthread-mute';
+const MUTE_KEY = 'nightshift-mute';
 
-let muted = localStorage.getItem(MUTE_KEY) === '1';
+let muted = false;
+try {
+  muted = localStorage.getItem(MUTE_KEY) === '1';
+} catch {
+  // 保存が使えない環境では音ありで始める
+}
 let ctx: AudioContext | null = null;
 
 function getCtx(): AudioContext | null {
@@ -14,11 +19,11 @@ function getCtx(): AudioContext | null {
   }
 }
 
-function playTone(
+function tone(
   freq: number,
   dur: number,
-  type: OscillatorType = 'sine',
-  vol = 0.06,
+  type: OscillatorType = 'square',
+  vol = 0.05,
   endFreq?: number,
   delay = 0,
 ): void {
@@ -46,45 +51,64 @@ export function isMuted(): boolean {
 
 export function toggleMute(): boolean {
   muted = !muted;
-  localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
+  try {
+    localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
+  } catch (error) {
+    console.warn('Could not save mute setting', error);
+  }
   return muted;
 }
 
 export const sfx = {
-  pin(): void {
-    playTone(900, 0.045, 'triangle', 0.07, 320);
+  boot(): void {
+    tone(330, 0.14, 'triangle', 0.05);
+    tone(440, 0.14, 'triangle', 0.05, undefined, 0.1);
+    tone(660, 0.25, 'sine', 0.06, undefined, 0.2);
   },
-  stretch(): void {
-    playTone(440, 0.03, 'sine', 0.03, 520);
+  spawn(): void {
+    tone(740, 0.06, 'square', 0.035);
+    tone(587, 0.09, 'square', 0.035, undefined, 0.05);
   },
-  contradiction(): void {
-    playTone(130, 0.25, 'sawtooth', 0.08, 95);
-    playTone(260, 0.22, 'triangle', 0.08, 195, 0.04);
-    playTone(520, 0.35, 'sine', 0.07, 390, 0.08);
+  shred(): void {
+    tone(190, 0.14, 'sawtooth', 0.06, 70);
+    tone(520, 0.1, 'triangle', 0.05, 780, 0.06);
   },
-  snap(): void {
-    playTone(220, 0.14, 'sawtooth', 0.06, 110);
-    playTone(185, 0.16, 'square', 0.04, 85, 0.04);
+  kill(): void {
+    tone(680, 0.09, 'sawtooth', 0.06, 160);
   },
-  reveal(): void {
-    playTone(523.25, 0.12, 'sine', 0.05);
-    playTone(659.25, 0.16, 'sine', 0.05, undefined, 0.07);
+  freeze(): void {
+    tone(1046, 0.14, 'sine', 0.05, 523);
+    tone(880, 0.18, 'sine', 0.05, 440, 0.07);
   },
-  solve(): void {
-    playTone(440, 0.15, 'triangle', 0.07);
-    playTone(554.37, 0.15, 'triangle', 0.07, undefined, 0.1);
-    playTone(659.25, 0.28, 'triangle', 0.08, undefined, 0.2);
+  shield(): void {
+    tone(260, 0.18, 'triangle', 0.06, 420);
   },
-  fail(): void {
-    playTone(196, 0.22, 'sawtooth', 0.06, 146);
-    playTone(146, 0.35, 'sawtooth', 0.06, 98, 0.18);
+  error(): void {
+    tone(140, 0.18, 'sawtooth', 0.08, 110);
+    tone(105, 0.22, 'square', 0.06, 85, 0.05);
   },
-  note(): void {
-    playTone(620, 0.05, 'triangle', 0.04, 780);
+  whoosh(): void {
+    tone(220, 0.18, 'sine', 0.05, 900);
   },
-  achievement(): void {
-    playTone(587.33, 0.11, 'triangle', 0.07);
-    playTone(739.99, 0.11, 'triangle', 0.07, undefined, 0.09);
-    playTone(880, 0.24, 'triangle', 0.08, undefined, 0.18);
+  combo(count: number): void {
+    // コンボが伸びるほど音が上がる（半音ずつ、2オクターブで頭打ち）
+    tone(440 * Math.pow(2, Math.min(count, 24) / 12), 0.09, 'triangle', 0.05);
+  },
+  heartbeat(): void {
+    tone(62, 0.12, 'sine', 0.16, 45);
+    tone(55, 0.14, 'sine', 0.12, 40, 0.17);
+  },
+  whisper(): void {
+    tone(180, 0.5, 'sine', 0.03, 120);
+    tone(187, 0.5, 'sine', 0.03, 126);
+  },
+  morning(): void {
+    tone(523.25, 0.14, 'triangle', 0.06);
+    tone(659.25, 0.14, 'triangle', 0.06, undefined, 0.12);
+    tone(783.99, 0.14, 'triangle', 0.06, undefined, 0.24);
+    tone(1046.5, 0.35, 'sine', 0.07, undefined, 0.36);
+  },
+  bsod(): void {
+    tone(110, 0.45, 'sawtooth', 0.08, 55);
   },
 };

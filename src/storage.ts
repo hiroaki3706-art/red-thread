@@ -1,24 +1,23 @@
-import { STORAGE_KEYS } from './constants';
-import { LANG, t } from './i18n';
-import type { MetaStats, RunState } from './types';
+import type { MetaStats, RunSave } from './types';
 
-const emptyMeta = (): MetaStats => ({
-  runs: 0,
+const META_KEY = 'nightshift-meta';
+const RUN_KEY = 'nightshift-run';
+const HINT_KEY = 'nightshift-hint';
+
+const DEFAULT_META: MetaStats = {
+  bestNight: 1,
   wins: 0,
+  totalShredded: 0,
+  bestEndlessSec: 0,
+  bestCombo: 0,
   bestScore: 0,
-  totalSolved: 0,
-  achievements: [],
-  dailyClearedDates: [],
-});
+  unlockedLogs: [],
+  endings: [],
+  daily: null,
+  revoltCleared: false,
+};
 
-const RUN_KEY = LANG === 'ja' ? STORAGE_KEYS.run : `${STORAGE_KEYS.run}-${LANG}`;
-
-let reportError: (message: string) => void = () => {};
-
-export function onStorageError(handler: (message: string) => void): void {
-  reportError = handler;
-}
-
+/** 保存が使えない環境（プライベートモードや埋め込み）でも遊べるようにする */
 function read(key: string): string | null {
   try {
     return localStorage.getItem(key);
@@ -27,53 +26,26 @@ function read(key: string): string | null {
   }
 }
 
-function write(key: string, value: string): void {
+function write(key: string, value: string | null): void {
   try {
-    localStorage.setItem(key, value);
-  } catch {
-    reportError(
-      t('進行状況を保存できませんでした。ブラウザの保存容量がいっぱいか、保存が禁止されています。プライベートモードを解除するか、不要なサイトデータを削除してください。', 'Could not save: browser storage is full or blocked. Leave private mode or clear unused site data.'),
-    );
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch (error) {
+    console.warn('Could not save progress', error);
   }
 }
 
-function parse(raw: string | null): unknown {
+function parse<T>(raw: string | null): T | null {
   try {
-    return raw ? JSON.parse(raw) : null;
+    return raw ? (JSON.parse(raw) as T) : null;
   } catch {
     return null;
   }
 }
 
-export function loadMeta(): MetaStats {
-  return { ...emptyMeta(), ...(parse(read(STORAGE_KEYS.meta)) as Partial<MetaStats> | null) };
-}
-
-export function saveMeta(meta: MetaStats): void {
-  write(STORAGE_KEYS.meta, JSON.stringify(meta));
-}
-
-export function loadRun(): RunState | null {
-  const data = parse(read(RUN_KEY)) as RunState | null;
-  return data?.currentCase?.cards && data.phase ? data : null;
-}
-
-export function saveRun(run: RunState): void {
-  write(RUN_KEY, JSON.stringify(run));
-}
-
-export function clearRun(): void {
-  try {
-    localStorage.removeItem(RUN_KEY);
-  } catch {
-    reportError(t('セーブを削除できませんでした。ブラウザのサイトデータ設定を確認してください。', 'Could not delete the save. Check your browser\'s site data settings.'));
-  }
-}
-
-export function isTutorialSeen(): boolean {
-  return read(STORAGE_KEYS.tutorialSeen) === '1';
-}
-
-export function markTutorialSeen(): void {
-  write(STORAGE_KEYS.tutorialSeen, '1');
-}
+export const loadMeta = (): MetaStats => ({ ...DEFAULT_META, ...parse<Partial<MetaStats>>(read(META_KEY)) });
+export const saveMeta = (meta: MetaStats): void => write(META_KEY, JSON.stringify(meta));
+export const loadRun = (): RunSave | null => parse<RunSave>(read(RUN_KEY));
+export const saveRun = (run: RunSave | null): void => write(RUN_KEY, run && JSON.stringify(run));
+export const hintSeen = (): boolean => read(HINT_KEY) === '1';
+export const markHintSeen = (): void => write(HINT_KEY, '1');
