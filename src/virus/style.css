@@ -60,7 +60,7 @@ body.glitch #app { animation: glitch .4s steps(3) 1; }
 }
 .topbar { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 select, input { font: inherit; padding: 5px 8px; }
-input[name="code"] { width: 9em; }
+input[name="code"], input[name="pid"] { width: 9em; }
 button.off { background: #ffd4d8; font-weight: 800; }
 .voice, .speech { font-family: ui-monospace, monospace; color: #7dffb3; background: #000c; border: 1px solid #7dffb3; padding: 10px 14px; line-height: 1.7; }
 .voice { margin: 0 0 8px; animation: appear .9s steps(24) 1; }
@@ -68,3 +68,7 @@ button.off { background: #ffd4d8; font-weight: 800; }
 .dialog.terminal { background: #07100c; color: #e8ffe9; border-color: #7dffb3; }
 .speech { text-align: left; }
 @media (prefers-reduced-motion: reduce) { body.glitch #app, .voice { animation: none; } }
+
+.modes button.on { background: #fff; font-weight: 800; }
+.limit { display: inline-block; background: #b00020; font-weight: 900; padding: 4px 12px; margin: 0 0 10px; }
+.pidop { margin-top: 12px; align-items: center; }

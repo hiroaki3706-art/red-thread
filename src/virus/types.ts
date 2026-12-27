@@ -1,5 +1,5 @@
-/** system/app は消すと壊れる。data は大事な書類。malware だけが駆除対象 */
-export type FileKind = 'system' | 'app' | 'data' | 'malware';
+/** system/app は消すと壊れる。data は大事な書類。malware は削除、infected（書き換えられた本物）は修復する */
+export type FileKind = 'system' | 'app' | 'data' | 'malware' | 'infected';
 
 export interface VFile {
   id: string;
@@ -13,6 +13,8 @@ export interface VFile {
   hidden?: boolean;
   /** 削除に必要な暗証番号 */
   lock?: string;
+  /** 操作するたびに名前が順に変わる */
+  aliases?: string[];
   content?: string;
 }
 
@@ -24,6 +26,10 @@ export interface VProc {
   guards?: string[];
   /** この相手が残っているうちに終了させると、被害が出る */
   deadman?: string[];
+  /** 動いている間、修復したファイルを書き換え直す */
+  infects?: string[];
+  /** タスクマネージャーに表示されない。PID を指定して操作する */
+  cloaked?: boolean;
 }
 
 export interface VStartup {
@@ -37,6 +43,8 @@ export interface VStartup {
   enables?: string[];
   /** 通信がつながっている間、消しても取り寄せ直すファイル。通信中は設定を変えられない */
   fetches?: string[];
+  /** 再起動時に書き換え直すファイル */
+  infects?: string[];
 }
 
 export interface Stage {
@@ -50,6 +58,10 @@ export interface Stage {
   procs: VProc[];
   startups: VStartup[];
   log: string[];
+  /** 通信モニタに出る接続。指定した章だけタブが増える */
+  connections?: { pid: number; dest: string }[];
+  /** 操作できる回数。超えると時間切れ */
+  limit?: number;
   hints: string[];
   clear: string;
   /** クリア後の「何が起きていたのか」 */
@@ -65,6 +77,9 @@ export interface State {
   log: string[];
   online: boolean;
   unlocked: string[];
+  repaired: string[];
+  /** 端末の状態を変えた操作の回数 */
+  turns: number;
   reboots: number;
 }
 

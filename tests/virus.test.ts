@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { deleteFile, initialState, kill, reboot, setSuspended, toggleNetwork, toggleStartup, unlock } from '../src/virus/rules';
-import { STAGES } from '../src/virus/stages';
+import { deleteFile, initialState, kill, reboot, setSuspended, repair, toggleNetwork, toggleStartup, unlock } from '../src/virus/rules';
+import { HARD_STAGES, STAGES } from '../src/virus/stages';
 import type { Result, Stage, State } from '../src/virus/types';
 
-type Step = [op: 'suspend' | 'kill' | 'delete' | 'off' | 'offline' | 'unlock', id?: string];
+type Step = [op: 'suspend' | 'kill' | 'delete' | 'repair' | 'off' | 'offline' | 'unlock', id?: string];
 
 function run(stage: Stage, steps: Step[]): State {
   let state = initialState(stage);
@@ -12,7 +12,8 @@ function run(stage: Stage, steps: Step[]): State {
       : op === 'delete' ? deleteFile(stage, state, id)
       : op === 'off' ? toggleStartup(stage, state, id)
       : op === 'offline' ? toggleNetwork(stage, state)
-      : op === 'unlock' ? unlock(stage, state, id, '2347')
+      : op === 'repair' ? repair(stage, state, id)
+      : op === 'unlock' ? unlock(stage, state, id, stage.files.find((f) => f.id === id)?.lock ?? '')
       : setSuspended(stage, state, id, true);
     expect(result.outcome, `${stage.title} ${op} ${id}: ${result.message}`).toBe('ok');
     state = result.state;
@@ -81,5 +82,59 @@ describe('virus stages', () => {
     const last = STAGES[7];
     expect(deleteFile(last, initialState(last), 'core').outcome).toBe('refused');
     expect(unlock(last, initialState(last), 'core', '0202').outcome).toBe('refused');
+  });
+});
+
+const HARD_SOLUTIONS: Step[][] = [
+  [...killDelete(['p-inj', 'inj']), ['off', 's-inj'], ['repair', 'codec']],
+  [['suspend', 'p-g'], ['kill', 'p-a'], ['kill', 'p-g'], ['delete', 'a'], ['delete', 'g'], ['off', 's-g']],
+  [...pair('p-m1', 'p-m2'), ['delete', 'm1'], ['delete', 'm2'], ['off', 's-m']],
+  [['kill', 'p-nv'], ['delete', 'nv'], ['delete', 'vbs'], ['delete', 'dat'], ['off', 's-nv']],
+  [['offline'], ['off', 's-c'], ['off', 's-a'], ...pair('p-a', 'p-b'), ...killDelete(['p-c', 'c']), ['delete', 'a'], ['delete', 'b']],
+  [['offline'], ['off', 's-job'], ['off', 's-boss'], ['off', 's-core'], ['suspend', 'p-boss'], ['kill', 'p-kid'], ['kill', 'p-boss'],
+    ['kill', 'p-load'], ['delete', 'boss'], ['delete', 'kid'], ['delete', 'load'], ['unlock', 'core'], ['delete', 'core'], ['repair', 'codec']],
+];
+
+describe('hard stages', () => {
+  it('has a solution for every chapter', () => {
+    expect(HARD_SOLUTIONS).toHaveLength(HARD_STAGES.length);
+  });
+
+  it.each(HARD_STAGES.map((s, i) => [s.title, i]))('%s can be solved', (_title, i) => {
+    expect(play(HARD_STAGES[i], HARD_SOLUTIONS[i]).outcome).toBe('cleared');
+  });
+
+  it('undoes a repair while the injector runs, and breaks if the part is deleted', () => {
+    const stage = HARD_STAGES[0];
+    expect(repair(stage, initialState(stage), 'codec').outcome).toBe('revived');
+    expect(deleteFile(stage, initialState(stage), 'codec').outcome).toBe('destroyed');
+    expect(repair(stage, initialState(stage), 'list').outcome).toBe('refused');
+  });
+
+  it('runs out of time after too many operations', () => {
+    const stage = HARD_STAGES[4];
+    let state = initialState(stage);
+    for (let i = 0; i < (stage.limit ?? 0); i++) state = toggleNetwork(stage, state).state;
+    expect(toggleNetwork(stage, state).outcome).toBe('destroyed');
+  });
+
+  it('cycles the name of a shape-shifter with each operation', () => {
+    const stage = HARD_STAGES[2];
+    const result = setSuspended(stage, initialState(stage), 'p-m1', true);
+    expect(result.state.turns).toBe(1);
+  });
+});
+
+describe('hard stage tightness', () => {
+  it('needs the hidden guard to be put to sleep', () => {
+    const stage = HARD_STAGES[1];
+    expect(kill(stage, initialState(stage), 'p-g').outcome).toBe('revived');
+  });
+
+  it('can be finished in nine operations before dawn', () => {
+    const stage = HARD_STAGES[4];
+    const shortest = HARD_SOLUTIONS[4].filter(([op, id]) => !(op === 'off' && id === 's-a'));
+    expect(shortest).toHaveLength(9);
+    expect(play(stage, shortest).outcome).toBe('cleared');
   });
 });

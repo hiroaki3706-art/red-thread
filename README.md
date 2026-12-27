@@ -42,4 +42,4 @@ npm run build:itch   # itch.io 配布用 ZIP 生成 (release/night-shift-os-itch
 支援ボタンは、GitHub の Actions 変数 `SUPPORT_URL` を設定すると表示されます。
 
 ## 試作：ウイルス追放（謎解き）
-`/virus/` に全8章の試作があります。コードは `src/virus/`。itch.io 用 ZIP には含めません。
+`/virus/` に試作があります（やさしい8章・むずかしい6章）。コードは `src/virus/`。itch.io 用 ZIP には含めません。

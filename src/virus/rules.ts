@@ -9,13 +9,15 @@ export function initialState(stage: Stage): State {
     log: [...stage.log],
     online: true,
     unlocked: [],
+    repaired: [],
+    turns: 0,
     reboots: 0,
   };
 }
 
 const copy = (s: State): State => ({
   procs: { ...s.procs }, deleted: [...s.deleted], disabled: [...s.disabled], log: [...s.log],
-  online: s.online, unlocked: [...s.unlocked], reboots: s.reboots,
+  online: s.online, unlocked: [...s.unlocked], repaired: [...s.repaired], turns: s.turns, reboots: s.reboots,
 });
 
 const fileOf = (stage: Stage, id: string): VFile => {
@@ -23,12 +25,44 @@ const fileOf = (stage: Stage, id: string): VFile => {
   if (!file) throw new Error(`unknown file: ${id}`);
   return file;
 };
-const procName = (stage: Stage, procId: string): string => {
+/** 名前を変えるウイルスは、操作のたびに次の名前になる */
+export const nameOf = (file: VFile, turns: number): string =>
+  file.aliases ? file.aliases[turns % file.aliases.length] : file.name;
+
+const procName = (stage: Stage, procId: string, turns: number): string => {
   const proc = stage.procs.find((p) => p.id === procId);
-  return proc ? `${fileOf(stage, proc.fileId).name} (PID ${proc.pid})` : procId;
+  return proc ? `${nameOf(fileOf(stage, proc.fileId), turns)} (PID ${proc.pid})` : procId;
 };
 
+/** 状態を変えた操作を1回数える。回数制限のある章では時間切れになる */
+function spend(stage: Stage, result: Result): Result {
+  if (result.outcome !== 'ok' && result.outcome !== 'revived') return result;
+  const state = { ...result.state, turns: result.state.turns + 1 };
+  if (stage.limit !== undefined && state.turns > stage.limit) {
+    return { state, message: '時間切れです。夜明けと同時に、ファイルが暗号化されました。', outcome: 'destroyed' };
+  }
+  return { ...result, state };
+}
+
+/** 動いている書き換え役がいれば、修復したファイルが元に戻される */
+function reinfect(stage: Stage, state: State): boolean {
+  let undone = false;
+  stage.procs
+    .filter((p) => state.procs[p.id] === 'running')
+    .forEach((p) => p.infects?.forEach((id) => {
+      if (!state.repaired.includes(id)) return;
+      state.repaired = state.repaired.filter((r) => r !== id);
+      state.log.push(`何かが ${fileOf(stage, id).name} を書き換えました`);
+      undone = true;
+    }));
+  return undone;
+}
+
 export function setSuspended(stage: Stage, state: State, procId: string, suspended: boolean): Result {
+  return spend(stage, setSuspendedOnce(stage, state, procId, suspended));
+}
+
+function setSuspendedOnce(stage: Stage, state: State, procId: string, suspended: boolean): Result {
   if (state.procs[procId] === 'stopped') return { state, message: 'すでに終了しています', outcome: 'refused' };
   const proc = stage.procs.find((p) => p.id === procId);
   if (proc && fileOf(stage, proc.fileId).kind === 'system') {
@@ -36,11 +70,15 @@ export function setSuspended(stage: Stage, state: State, procId: string, suspend
   }
   const next = copy(state);
   next.procs[procId] = suspended ? 'suspended' : 'running';
-  next.log.push(`${procName(stage, procId)} を${suspended ? '一時停止' : '再開'}しました`);
+  next.log.push(`${procName(stage, procId, state.turns)} を${suspended ? '一時停止' : '再開'}しました`);
   return { state: next, message: suspended ? '一時停止しました' : '再開しました', outcome: 'ok' };
 }
 
 export function kill(stage: Stage, state: State, procId: string): Result {
+  return spend(stage, killOnce(stage, state, procId));
+}
+
+function killOnce(stage: Stage, state: State, procId: string): Result {
   const proc = stage.procs.find((p) => p.id === procId);
   if (!proc || state.procs[procId] === 'stopped') return { state, message: 'すでに終了しています', outcome: 'refused' };
   const file = fileOf(stage, proc.fileId);
@@ -52,20 +90,27 @@ export function kill(stage: Stage, state: State, procId: string): Result {
   }
   const next = copy(state);
   next.procs[procId] = 'stopped';
-  next.log.push(`${procName(stage, procId)} を終了しました`);
+  next.log.push(`${procName(stage, procId, state.turns)} を終了しました`);
   const guard = stage.procs.find((p) => next.procs[p.id] === 'running' && p.guards?.includes(procId));
   if (guard && !next.deleted.includes(proc.fileId)) {
     next.procs[procId] = 'running';
-    next.log.push(`${procName(stage, guard.id)} が ${procName(stage, procId)} を起動しました`);
-    return { state: next, message: `……終了した直後に、また起動した。${fileOf(stage, guard.fileId).name} が起こしたようだ。`, outcome: 'revived' };
+    next.log.push(`${guard.cloaked ? '見えない何か' : procName(stage, guard.id, state.turns)} が ${procName(stage, procId, state.turns)} を起動しました`);
+    return { state: next, message: `……終了した直後に、また起動した。${guard.cloaked ? '一覧にない何か' : nameOf(fileOf(stage, guard.fileId), state.turns)} が起こしたようだ。`, outcome: 'revived' };
   }
   return { state: next, message: '終了しました', outcome: 'ok' };
 }
 
 export function deleteFile(stage: Stage, state: State, fileId: string): Result {
+  return spend(stage, deleteFileOnce(stage, state, fileId));
+}
+
+function deleteFileOnce(stage: Stage, state: State, fileId: string): Result {
   const file = fileOf(stage, fileId);
   if (stage.procs.some((p) => p.fileId === fileId && state.procs[p.id] !== 'stopped')) {
     return { state, message: '削除できません。このファイルはプロセスが使用中です。', outcome: 'refused' };
+  }
+  if (file.kind === 'infected') {
+    return { state, message: `${file.name} は書き換えられていても、仕事に必要な部品でした。消すと動かなくなります。`, outcome: 'destroyed' };
   }
   if (file.kind === 'data') return { state, message: 'これは大事な書類です。消すのはやめておきます。', outcome: 'refused' };
   if (file.kind !== 'malware') {
@@ -99,6 +144,10 @@ function fetchDeleted(stage: Stage, state: State): boolean {
 }
 
 export function toggleNetwork(stage: Stage, state: State): Result {
+  return spend(stage, toggleNetworkOnce(stage, state));
+}
+
+function toggleNetworkOnce(stage: Stage, state: State): Result {
   const next = copy(state);
   next.online = !state.online;
   next.log.push(`ネットワークを${next.online ? '接続' : '切断'}しました`);
@@ -114,6 +163,10 @@ export function unlock(stage: Stage, state: State, fileId: string, code: string)
 }
 
 export function toggleStartup(stage: Stage, state: State, startupId: string): Result {
+  return spend(stage, toggleStartupOnce(stage, state, startupId));
+}
+
+function toggleStartupOnce(stage: Stage, state: State, startupId: string): Result {
   const entry = stage.startups.find((s) => s.id === startupId);
   if (!entry) return { state, message: '項目がありません', outcome: 'refused' };
   if (entry.fetches && state.online) {
@@ -124,6 +177,29 @@ export function toggleStartup(stage: Stage, state: State, startupId: string): Re
   next.disabled = off ? next.disabled.filter((id) => id !== startupId) : [...next.disabled, startupId];
   next.log.push(`自動起動「${entry.name}」を${off ? '有効' : '無効'}にしました`);
   return { state: next, message: off ? '有効にしました' : '無効にしました', outcome: 'ok' };
+}
+
+export function repair(stage: Stage, state: State, fileId: string): Result {
+  return spend(stage, repairOnce(stage, state, fileId));
+}
+
+function repairOnce(stage: Stage, state: State, fileId: string): Result {
+  const file = fileOf(stage, fileId);
+  if (stage.procs.some((p) => p.fileId === fileId && state.procs[p.id] !== 'stopped')) {
+    return { state, message: '修復できません。このファイルはプロセスが使用中です。', outcome: 'refused' };
+  }
+  if (file.kind === 'data' || state.repaired.includes(fileId)) return { state, message: '修復の必要はありません', outcome: 'refused' };
+  if (file.kind === 'malware') return { state, message: '予備がありません。このファイルは元からここには無いものです。', outcome: 'refused' };
+  if (file.kind !== 'infected') {
+    return { state, message: `${file.name} は正常でした。古い予備で上書きして、PCが起動しなくなりました。`, outcome: 'destroyed' };
+  }
+  const next = copy(state);
+  next.repaired.push(fileId);
+  next.log.push(`${file.name} を予備から修復しました`);
+  if (reinfect(stage, next)) {
+    return { state: next, message: '……直した直後に、また書き換えられた。', outcome: 'revived' };
+  }
+  return { state: next, message: '修復しました', outcome: 'ok' };
 }
 
 /** 再起動が答え合わせ。仕掛けが1つでも残っていれば、何かが戻ってくる */
@@ -140,10 +216,10 @@ export function reboot(stage: Stage, state: State): Result {
       .filter((p) => p.fileId === fileId && next.procs[p.id] === 'stopped' && !next.deleted.includes(fileId))
       .forEach((p) => {
         next.procs[p.id] = 'running';
-        next.log.push(`${by} → ${procName(stage, p.id)} が起動`);
+        next.log.push(`${by} → ${procName(stage, p.id, next.turns)} が起動`);
         p.guards?.forEach((id) => {
           const child = stage.procs.find((c) => c.id === id);
-          if (child) launch(child.fileId, procName(stage, p.id));
+          if (child) launch(child.fileId, procName(stage, p.id, next.turns));
         });
       });
   };
@@ -154,6 +230,9 @@ export function reboot(stage: Stage, state: State): Result {
     const entry = queue[i];
     if (next.deleted.includes(entry.fileId) || fileOf(stage, entry.fileId).kind !== 'malware') continue;
     next.log.push(`${entry.source}「${entry.name}」を実行`);
+    entry.infects?.forEach((id) => {
+      next.repaired = next.repaired.filter((r) => r !== id);
+    });
     entry.restores?.forEach((id) => {
       if (!next.deleted.includes(id)) return;
       next.deleted = next.deleted.filter((d) => d !== id);
@@ -170,9 +249,12 @@ export function reboot(stage: Stage, state: State): Result {
   }
 
   fetchDeleted(stage, next);
+  reinfect(stage, next);
 
   const broken = stage.startups.find((s) => next.disabled.includes(s.id) && fileOf(stage, s.fileId).kind !== 'malware');
-  const malwareLeft = stage.files.some((f) => f.kind === 'malware' && !next.deleted.includes(f.id));
+  const malwareLeft = stage.files.some(
+    (f) => (f.kind === 'malware' && !next.deleted.includes(f.id)) || (f.kind === 'infected' && !next.repaired.includes(f.id)),
+  );
   const trapLeft = stage.startups.some(
     (s) => !next.disabled.includes(s.id) && fileOf(stage, s.fileId).kind === 'malware'
       && (Boolean(s.fetches) || !next.deleted.includes(s.fileId)),

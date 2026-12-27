@@ -1,8 +1,12 @@
 import { ADVANCED_STAGES } from './stages/advanced';
 import { BASIC_STAGES } from './stages/basic';
+import { HARD_STAGES } from './stages/hard';
 import type { Stage } from './types';
 
 export const STAGES: Stage[] = [...BASIC_STAGES, ...ADVANCED_STAGES];
+export { HARD_STAGES };
+/** 画面の章番号はこの並び。前半がやさしい、後半がむずかしい */
+export const ALL_STAGES: Stage[] = [...STAGES, ...HARD_STAGES];
 
 export const GLOSSARY: [string, string][] = [
   ['プロセス', '今動いているプログラム。止めてもファイルは残る。'],
