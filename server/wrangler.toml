@@ -1,0 +1,12 @@
+name = "zeroday-fortress"
+main = "worker.ts"
+compatibility_date = "2026-10-01"
+
+# database_id は `wrangler d1 create zeroday-fortress` の出力に置き換える(ローカル実行では不要)
+[[d1_databases]]
+binding = "DB"
+database_name = "zeroday-fortress"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[vars]
+ALLOWED_ORIGIN = "https://hiroaki3706-art.github.io"

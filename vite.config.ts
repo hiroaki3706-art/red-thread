@@ -8,6 +8,7 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, 'index.html'),
         virus: resolve(__dirname, 'virus/index.html'),
+        fortress: resolve(__dirname, 'fortress/index.html'),
       },
     },
   },

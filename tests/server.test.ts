@@ -1,0 +1,75 @@
+import { readFileSync } from 'node:fs';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { beforeEach, describe, expect, it } from 'vitest';
+import worker, { type Env, type Statement } from '../server/worker';
+
+/** D1 の代わりに、手元の SQLite で同じ SQL を動かす */
+function database(): Env['DB'] {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync('server/schema.sql', 'utf8'));
+  const statement = (sql: string, values: SQLInputValue[] = []): Statement => ({
+    bind: (...next) => statement(sql, next as SQLInputValue[]),
+    first: <T>() => Promise.resolve((db.prepare(sql).get(...values) as T) ?? null),
+    all: <T>() => Promise.resolve({ results: db.prepare(sql).all(...values) as T[] }),
+    run: () => Promise.resolve({ meta: { changes: Number(db.prepare(sql).run(...values).changes) } }),
+  });
+  return { prepare: (sql) => statement(sql) };
+}
+
+let env: Env;
+beforeEach(() => { env = { DB: database() }; });
+
+const user = (n: number) => `Bearer ${String(n).padStart(24, '0')}.${String(n).padStart(48, '0')}`;
+async function call(who: string, path: string, body?: unknown) {
+  const response = await worker.fetch(new Request(`http://test${path}`, {
+    method: body === undefined ? 'GET' : 'POST', headers: { authorization: who }, body: body === undefined ? undefined : JSON.stringify(body),
+  }), env);
+  return { status: response.status, data: await response.json() as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+const rush = Array.from({ length: 3 }, (_, i) => ({ t: i, unit: 'worm', x: 0, y: 4 }));
+
+describe('online server', () => {
+  it('matches two people, records the defense and ranks the attacker', async () => {
+    const defender = (await call(user(1), '/me')).data;
+    const targets = (await call(user(2), '/targets')).data;
+    expect(targets).toHaveLength(3);
+    const human = targets.find((t: { cpu: boolean }) => !t.cpu);
+    expect(human.id).toBe(defender.id);
+    const raid = (await call(user(2), '/raid/start', { targetId: human.id })).data;
+    const first = (await call(user(2), '/raid/finish', { raidId: raid.id, actions: rush })).data;
+    const again = (await call(user(2), '/raid/finish', { raidId: raid.id, actions: rush })).data;
+    expect(again).toEqual(first);
+    const log = (await call(user(1), '/defenses')).data;
+    expect(log).toHaveLength(1);
+    expect(log[0].outcome).toEqual(first.outcome);
+    const ranking = (await call(user(2), '/ranking')).data;
+    expect(ranking[0]).toMatchObject({ place: 1, me: true });
+  });
+
+  it('counts an abandoned raid as a loss', async () => {
+    const start = async () => {
+      const targets = (await call(user(2), '/targets')).data;
+      return call(user(2), '/raid/start', { targetId: targets[0].id });
+    };
+    await call(user(2), '/command', { type: 'army', unit: 'worm', delta: -1 });
+    const first = (await start()).data;
+    await start();
+    const late = (await call(user(2), '/raid/finish', { raidId: first.id, actions: rush })).data;
+    expect(late.outcome.result.stars).toBe(0);
+  });
+
+  it('refuses wrong keys, unknown targets and forged input', async () => {
+    await call(user(1), '/me');
+    expect((await call(`Bearer ${'1'.padStart(24, '0')}.${'9'.repeat(48)}`, '/me')).status).toBe(401);
+    expect((await call('', '/me')).status).toBe(401);
+    expect((await call(user(1), '/raid/start', { targetId: 'nobody' })).status).toBe(404);
+    expect((await call(user(1), '/command', { type: 'army', unit: 'worm', delta: 999 })).status).toBe(400);
+    expect((await call(user(1), '/raid/finish', { raidId: 'x', actions: 'all' })).status).toBe(400);
+  });
+
+  it('spends coins on the server only', async () => {
+    const bought = (await call(user(1), '/command', { type: 'build', building: 'firewall', x: 1, y: 1 })).data;
+    expect(bought.error).toBe('');
+    expect((await call(user(1), '/me')).data.coins).toBe(460);
+  });
+});
