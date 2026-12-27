@@ -295,3 +295,29 @@ button.mode { display: flex; gap: 12px; align-items: center; text-align: left; p
 .weekly-target { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--warn); border-radius: 8px; padding: 8px 14px; margin-bottom: 8px; }
 .weekly-target small { display: block; color: var(--muted); }
 .score { font-size: 2.2rem; font-weight: bold; color: var(--accent); margin: 4px 0; }
+
+/* 連続潜入 */
+.run-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--bad); border-radius: 10px; padding: 10px 14px; background: linear-gradient(110deg, #2a1018, #0b1118 70%); }
+.run-card small { display: block; }
+.run-card button { flex: none; min-width: 130px; min-height: 44px; }
+.pot { margin: 0 0 4px; }
+.pot b { font: 800 1.5rem var(--mono); color: var(--warn); }
+.perk[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: #0f2a20; }
+.run { justify-content: center; }
+.run h2 { text-align: center; }
+.route { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; list-style: none; padding: 0; margin: 0; text-align: center; }
+.route li { display: flex; flex-direction: column; gap: 4px; padding: 14px 4px; border: 1px dashed var(--line); border-radius: 8px; background: #0b1118; }
+.route li b { font: 800 1.1rem var(--mono); }
+.route li.done { border-style: solid; border-color: var(--accent); }
+.route li.now { border-style: solid; border-color: var(--warn); box-shadow: 0 0 18px #ffb34755; }
+.route li.lost { border-style: solid; border-color: var(--bad); }
+
+/* 追跡が迫る演出 */
+body[data-danger="1"] main, body[data-danger="2"] main { position: relative; }
+body[data-danger="1"] main::after, body[data-danger="2"] main::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 5; box-shadow: inset 0 0 60px #ff5c6c55; }
+body[data-danger="2"] main::after { box-shadow: inset 0 0 120px #ff5c6caa; animation: throb .8s ease-in-out infinite; }
+@keyframes throb { 50% { opacity: .35; } }
+#stage.shake { animation: shake .4s linear; }
+@keyframes shake { 20% { transform: translateX(-8px); } 40% { transform: translateX(7px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(3px); } }
+@media (orientation: portrait) { .route { grid-template-columns: 1fr; } }
+.breach .score { color: var(--bad); }

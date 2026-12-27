@@ -54,6 +54,7 @@ export function dashboardHtml(p: Player): string {
   const apps = APPS_SUB.map(([act, art, name]) => btn(act, '', `${appIcon(art)}<span>${name}</span>${act === 'missions' && claimable(p) ? `<em>${claimable(p)}</em>` : ''}`, 'class="app"')).join('');
   return `<div class="dash">
     <section class="hero"><div><small>${hero.kicker}</small><h2>${hero.title}</h2><p>${hero.text}</p></div>${btn(hero.act, hero.id, hero.label, 'class="primary"')}</section>
+    <section class="run-card"><div><b>連続潜入</b><small>能力を選んで5社を突破。捕まれば全部失う ・ ${p.operation.bestDepth ? `最高 ${p.operation.bestDepth}社 / 戦利品 ${p.operation.bestHaul}` : '記録なし'}</small></div>${btn('operation', '', p.operation.open ? '挑戦を開く' : '▶ 挑む', 'class="primary"')}</section>
     <div class="modes">${cards}</div>
     <section class="weekly-target"><div><b>今週の標的</b><small>全員が同じ会社を攻めて点を競う ・ ${p.challenge.best ? `自己ベスト ${p.challenge.best} 点` : `初得点で資金${CHALLENGE_REWARD.coins}`}</small></div>${btn('challenge', '', '挑戦する')}</section>
     <div class="tiles">

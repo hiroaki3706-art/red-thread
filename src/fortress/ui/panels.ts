@@ -8,6 +8,8 @@ import { CONTROLS, CONTROL_IDS, HOSTS, TOOLS, TOOL_IDS, type HostId } from '../g
 import { LEAGUES, leagueOf } from '../game/league';
 import { defenseCost, points, toolCost, type Outcome, type Player, type Target } from '../game/rules';
 import type { DefenseRecord, Rank } from '../net/backend';
+import { RULES, STAGES } from '../game/operation';
+import type { StageView } from './operation';
 import { badge, icon, logo, stars } from './art';
 import { CHOICES, type Settings } from './settings';
 
@@ -94,7 +96,12 @@ export interface Deck {
   stake: number | null;
   /** 今週の標的に挑戦中なら、いま切断した場合の点と自己ベスト */
   challenge: { score: number; best: number } | null;
+  /** 連続潜入の社にいる時の状況 */
+  operation: StageView | null;
 }
+
+const operationHtml = (o: StageView) => `<p class="pot">${o.stage + 1}/${STAGES}社目 ・ 持ち出し中 <b>${o.unbanked}</b> ・ この社 <b>+${o.now}</b></p>
+  <p class="stake"><b>${RULES[o.rule].name}</b> ${o.left === null ? RULES[o.rule].text : `残り <b>${o.left}</b> 手`}</p>`;
 
 /** 次に相手がしてくることと、いま賭かっているもの */
 function threat(b: Battle, stake: number | null): string {
@@ -141,7 +148,7 @@ export function raidHtml(d: Deck): string {
     return btn('op', type, `<b>${ACTIONS[type].name}</b><small>${reason || `${ACTIONS[type].role} ・ ${shown}`}</small>`, `class="op ${type} ${d.lesson?.type === type && d.lesson.host === d.selected ? 'guide' : ''}" ${off(Boolean(reason) || d.typing || isOver(b))}`);
   }).join('');
   const condition = conditionOf(b.seed);
-  return `${d.goal ? `<p class="coach"><b>目標:</b> ${d.goal}</p>` : ''}${d.challenge ? `<p class="stake">今切断すると <b>${d.challenge.score}</b> 点 ・ 自己ベスト ${d.challenge.best} 点</p>` : ''}<p class="case"><b>${esc(b.world.company)}</b>(${b.world.kind}) ・ <span title="${condition.text}">${condition.name}</span></p><div class="status">${stars(r.stars)}<span>奪取データ <b>${r.percent}%</b></span></div>${meter(b.trace, '追跡度(100で切断)')}${threat(b, d.stake)}
+  return `${d.operation ? operationHtml(d.operation) : ''}${d.goal ? `<p class="coach"><b>目標:</b> ${d.goal}</p>` : ''}${d.challenge ? `<p class="stake">今切断すると <b>${d.challenge.score}</b> 点 ・ 自己ベスト ${d.challenge.best} 点</p>` : ''}<p class="case"><b>${esc(b.world.company)}</b>(${b.world.kind}) ・ <span title="${condition.text}">${condition.name}</span></p><div class="status">${stars(r.stars)}<span>奪取データ <b>${r.percent}%</b></span></div>${meter(b.trace, '追跡度(100で切断)')}${threat(b, d.stake)}
     <h2 class="row-line">${icon(d.selected)}${h.name}</h2><p class="mono">${h.domain} / ${h.ip}</p>${intel(b, d.selected)}
     ${d.lesson ? `<p class="coach lesson"><b>${d.lesson.step}</b> ${d.lesson.text}</p>` : d.hints ? `<p class="coach">${hint(b)}</p>` : ''}<div class="ops">${buttons || '<p class="note">この機器でできることはありません。</p>'}</div>
     ${btn('disconnect', '', b.count ? '切断して終了(戦果を確定)' : 'やめて戻る', 'class="danger"')}`;
@@ -220,5 +227,6 @@ export const helpHtml = () => dialog(`<h2>${TITLE} へようこそ</h2>
   <li><b>引き際</b>: 追跡度が100になると、集めたデータは全部失います。50でパスワードを変えられ、75で回線を抜かれます。読み違えた手口は、その機器にはもう通じません。</li>
   <li><b>星</b>: ①社内に侵入 ②重要データを半分以上奪う ③追跡度50%未満で達成。</li>
   <li><b>ランク戦</b>: 道具と守りの予算が全員同じ。実力だけでレートが動きます。</li></ol>
+  <p><b>連続潜入</b>は、能力を選びながら5社を続けて攻めるモードです。撤収するまで戦利品は確定しません。</p>
   <p>操作はボタンでも、端末にコマンドを打っても行えます(<code>help</code> で一覧)。<br><b>パソコンでのプレイがおすすめです。</b>スマホは横向きにしてください。</p>
   <p class="note">すべて架空の会社へのゲーム内の攻撃です。実在の機器への攻撃は犯罪です。</p>${btn('close', '', 'はじめる', 'class="primary big"')}`);

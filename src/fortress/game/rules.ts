@@ -9,6 +9,7 @@ import { WEEKLY, dailyFor, weekOf, type Mission, type MissionEvent } from './mis
 import { CHAPTERS, storyClears } from './story';
 import { CHALLENGE_REWARD, challengeResult, challengeWeek, dayOf, freshRecord, scoreOf, type ChallengeRecord } from './challenge';
 import type { Grade } from './incident';
+import { PERK_IDS, REWARDS_PER_DAY, STAGES, XP_PER_STAGE, replayRun, type StageLog } from './operation';
 
 export interface Player {
   id: string;
@@ -35,7 +36,15 @@ export interface Player {
   story: number;
   /** 今週の標的の記録 */
   challenge: ChallengeRecord;
+  operation: OperationRecord;
 }
+
+/** 連続潜入。count は始めた回数で、次に出る会社を決める */
+export interface OperationRecord { count: number; open: boolean; level: number; bestDepth: number; bestHaul: number; day: string; rewarded: number }
+const freshOperation = (): OperationRecord => ({ count: 0, open: false, level: 1, bestDepth: 0, bestHaul: 0, day: '', rewarded: 0 });
+
+/** 人と回数ごとに違う会社が出る */
+export const operationSeed = (p: Player): number => [...`${p.id}:${p.operation.count}`].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 1_000_000_007, 11);
 
 export type Mode = 'casual' | 'ranked';
 export interface Stats { raids: number; wins: number; stars: number; perfect: number; defended: number; breached: number; incidentS: number }
@@ -76,6 +85,8 @@ export type Command =
   | { type: 'story'; chapter: number; actions?: Action[]; grade?: Grade }
   | { type: 'tutorial' }
   | { type: 'challenge'; week: string; actions: Action[] }
+  | { type: 'op-start' }
+  | { type: 'op-end'; stages: StageLog[] }
   | { type: 'incident'; grade: Grade };
 
 const HOUR = 3_600_000;
@@ -105,7 +116,7 @@ export function newPlayer(id: string, name: string, now: number): Player {
     tools: Object.fromEntries(TOOL_IDS.map((t) => [t, 1])) as Tools,
     collectedAt: now, shieldUntil: 0,
     season: seasonOf(now), rating: START_RATING, rankedPlayed: 0, layout: startLayout(),
-    stats: { raids: 0, wins: 0, stars: 0, perfect: 0, defended: 0, breached: 0, incidentS: 0 }, daily: freshDaily(dayOf(now)), tutorialDone: false, xp: 0, weekly: freshWeekly(dayOf(now)), story: 0, challenge: freshRecord(challengeWeek(now)),
+    stats: { raids: 0, wins: 0, stars: 0, perfect: 0, defended: 0, breached: 0, incidentS: 0 }, daily: freshDaily(dayOf(now)), tutorialDone: false, xp: 0, weekly: freshWeekly(dayOf(now)), story: 0, challenge: freshRecord(challengeWeek(now)), operation: freshOperation(),
   };
 }
 
@@ -132,6 +143,8 @@ export function refresh(saved: Player, now: number): Player {
   if (p.daily.day !== dayOf(now)) p.daily = freshDaily(dayOf(now));
   if (p.weekly.week !== weekOf(dayOf(now))) p.weekly = freshWeekly(dayOf(now));
   if (p.challenge.week !== challengeWeek(now)) p.challenge = freshRecord(challengeWeek(now));
+  p.operation = { ...fresh.operation, ...saved.operation };
+  if (p.operation.day !== dayOf(now)) Object.assign(p.operation, { day: dayOf(now), rewarded: 0 });
   if (p.season !== seasonOf(now)) {
     p.season = seasonOf(now);
     p.rating = Math.round((p.rating + START_RATING) / 2);
@@ -220,6 +233,24 @@ export function apply(player: Player, command: Command, now: number): { player: 
         }
         Object.assign(p.challenge, { best: score, percent: result.percent, trace: result.trace, stars: result.stars });
       }
+      break;
+    }
+    case 'op-start':
+      // 途中の挑戦があれば、捨てて始め直す
+      Object.assign(p.operation, { count: p.operation.count + 1, open: true, level: levelOf(p.xp) });
+      break;
+    case 'op-end': {
+      if (!p.operation.open) return no('この挑戦は終了しています。');
+      const run = replayRun(operationSeed(p), p.operation.level, command.stages);
+      if (!run) return no('挑戦の記録が正しくありません。');
+      p.operation.open = false;
+      p.operation.bestDepth = Math.max(p.operation.bestDepth, run.cleared);
+      if (run.failed || !run.unbanked) break;
+      p.operation.bestHaul = Math.max(p.operation.bestHaul, run.unbanked);
+      if (p.operation.rewarded >= REWARDS_PER_DAY) break;
+      p.operation.rewarded++;
+      p.coins += run.unbanked;
+      p.xp += run.cleared * XP_PER_STAGE;
       break;
     }
     case 'tutorial':
@@ -318,6 +349,10 @@ export function isCommand(value: unknown): value is Command {
     case 'tool': return oneOf(TOOL_IDS, value.tool);
     case 'layout': return oneOf(LAYOUT_KEYS, value.key) && (value.delta === 1 || value.delta === -1);
     case 'challenge': return typeof value.week === 'string' && value.week.length === 10 && isActions(value.actions);
+    case 'op-end': return Array.isArray(value.stages) && value.stages.length <= STAGES
+      && value.stages.every((s) => object(s) && oneOf(PERK_IDS, s.perk) && isActions(s.actions));
+    case 'op-start':
+      return true;
     case 'claim': return typeof value.mission === 'string' && value.mission.length < 20;
     case 'story': return Number.isInteger(value.chapter) && (value.chapter as number) >= 0 && (value.chapter as number) < CHAPTERS.length
       && (value.actions === undefined || isActions(value.actions)) && (value.grade === undefined || oneOf(['S', 'A', 'B', 'C'], value.grade));

@@ -69,8 +69,23 @@ export interface Battle {
   reacts: boolean;
   /** 済んだ反撃の数 */
   reactions: number;
+  mods: Mods;
 }
-export interface Options { grade?: number; level?: number; reacts?: boolean }
+/** 連続潜入の能力と特殊ルール。指定がなければ通常の対戦 */
+export interface Mods {
+  /** 追跡の増え方の倍率 */
+  noise?: number;
+  /** 読み解きで減らす選択肢の数 */
+  optionCut?: number;
+  zerodays?: number;
+  /** 追跡され切る前に、1回だけ踏みとどまる */
+  failsafe?: boolean;
+  /** 操作できる回数 */
+  limit?: number;
+  noDiagnosis?: boolean;
+}
+export interface Options { grade?: number; level?: number; reacts?: boolean; mods?: Mods }
+const FAILSAFE_TRACE = 60;
 
 /** 追跡度がこの値に達すると、相手が順に手を打つ */
 export const REACT_AT = { password: 50, isolate: 75 } as const;
@@ -85,11 +100,11 @@ export const emptyDefense = (): Defense => ({
 
 export interface Line { kind: 'cmd' | 'ok' | 'fail' | 'info' | 'alert' | 'soc'; text: string }
 
-export const createBattle = (defense: Defense, tools: Tools, seed = 1, { grade = 0, level = 99, reacts = true }: Options = {}): Battle => ({
-  defense, tools, seed, alerted: [], reacts, reactions: 0, osint: false, trace: 0, world: worldOf(seed), grade, level, isolated: [],
+export const createBattle = (defense: Defense, tools: Tools, seed = 1, { grade = 0, level = 99, reacts = true, mods = {} }: Options = {}): Battle => ({
+  defense, tools, seed, mods: { ...mods }, alerted: [], reacts, reactions: 0, osint: false, trace: 0, world: worldOf(seed), grade, level, isolated: [],
   access: Object.fromEntries(HOST_IDS.map((h) => [h, 0])) as Record<HostId, number>,
   scanned: [], diagnosed: [], creds: [], taken: [], encrypted: [],
-  zerodays: (tools.exploit >= 3 ? 2 : 1) + conditionOf(seed).zerodays, wipes: 2, count: 0,
+  zerodays: (tools.exploit >= 3 ? 2 : 1) + conditionOf(seed).zerodays + (mods.zerodays ?? 0), wipes: 2, count: 0,
 });
 
 export const exists = (d: Defense, h: HostId) => h !== 'decoy' || d.controls.honeypot > 0;
@@ -108,7 +123,8 @@ function linked(b: Battle, from: HostId, to: HostId): boolean {
 export const reachable = (b: Battle, h: HostId): boolean =>
   exists(b.defense, h) && !b.isolated.includes(h) && (INTERNET_FACING.includes(h) || b.access[h] > 0 || HOST_IDS.some((from) => b.access[from] > 0 && linked(b, from, h)));
 
-export const isOver = (b: Battle): boolean => b.trace >= LIMIT || b.count >= MAX_ACTIONS;
+export const limitOf = (b: Battle): number => b.mods.limit ?? MAX_ACTIONS;
+export const isOver = (b: Battle): boolean => b.trace >= LIMIT || b.count >= limitOf(b);
 
 /** その操作が今できないなら、理由を返す */
 export function blocked(b: Battle, { type, host }: Action): string {
@@ -124,7 +140,7 @@ export function blocked(b: Battle, { type, host }: Action): string {
   if (type === 'scan') return b.scanned.includes(host) ? 'スキャン済みです。' : '';
   if (!b.scanned.includes(host) && !access) return '先にポートスキャンしてください。';
   switch (type) {
-    case 'vuln': return b.diagnosed.includes(host) ? '診断済みです。' : '';
+    case 'vuln': return b.mods.noDiagnosis ? 'この会社では診断できません。手がかりから読み解いてください。' : b.diagnosed.includes(host) ? '診断済みです。' : '';
     case 'exploit':
     case 'crack': return access ? 'すでに侵入しています。' : '';
     case 'sqli': return host !== 'web' ? 'SQLインジェクションはWebサーバーが対象です。' : b.taken.includes('sqli') || b.taken.includes('db') ? 'もう抜ける情報はありません。' : '';
@@ -138,7 +154,7 @@ export function blocked(b: Battle, { type, host }: Action): string {
   }
 }
 
-export const puzzleOf = (b: Battle, { type, host }: Action): Puzzle | null => puzzleFor(b.seed, type, host, b.osint, GRADES[b.grade].options);
+export const puzzleOf = (b: Battle, { type, host }: Action): Puzzle | null => puzzleFor(b.seed, type, host, b.osint, GRADES[b.grade].options - (b.mods.optionCut ?? 0));
 
 export const succeeds = (b: Battle, action: Action): boolean => {
   const puzzle = puzzleOf(b, action);
@@ -163,7 +179,7 @@ export function noiseOf(b: Battle, action: Action, ok = passes(b, action)): numb
   const { ids, edr, dlp } = b.defense.controls;
   const watch = action.type === 'exfil' ? 1 + 0.25 * ids + 0.35 * dlp : 1 + 0.25 * (NETWORK.includes(action.type) ? ids : edr);
   const hide = 1 - 0.15 * (b.tools.stealth - 1);
-  return Math.round(ACTIONS[action.type].noise * watch * hide * (ok ? 1 : 1.6) * conditionOf(b.seed).noise * GRADES[b.grade].noise);
+  return Math.round(ACTIONS[action.type].noise * watch * hide * (ok ? 1 : 1.6) * conditionOf(b.seed).noise * GRADES[b.grade].noise * (b.mods.noise ?? 1));
 }
 
 export const commandText = ({ type, host }: Action) => `${type} ${host}`;
@@ -283,6 +299,11 @@ export function act(b: Battle, action: Action): { error: string; lines: Line[] }
     say('!! これはおとりサーバーだった。監視チームが気づいた', 'alert');
   }
   b.trace = Math.min(LIMIT, b.trace + noise);
+  if (b.trace >= LIMIT && b.mods.failsafe) {
+    b.mods.failsafe = false;
+    b.trace = FAILSAFE_TRACE;
+    say('!! 追跡班は身代わり回線を追っていきました。次はありません', 'alert');
+  }
   const watching = NETWORK.includes(type) ? d.controls.ids : d.controls.edr;
   if (watching && noise >= 6) say(`[傍受した監視アラート] ${clock(b)} ${ALERTS[type] ?? '不審な操作'} (重要度${noise >= 18 ? '高' : '中'}) 送信元 198.51.100.23 → ${h.ip}`, 'soc');
   if (b.trace >= LIMIT) say('!! 追跡されました。接続が遮断され、集めたデータはすべて失われました', 'alert');
