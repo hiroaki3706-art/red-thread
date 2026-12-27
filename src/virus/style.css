@@ -75,3 +75,66 @@ button.off { background: #ffd4d8; font-weight: 800; }
 .daily-head { color: #fff; font-weight: 800; align-self: center; }
 .row.center { justify-content: center; }
 .score { font-size: 15px; }
+
+/* ホームと待合室 */
+.home { color: #e8ffe9; text-align: center; padding: 24px 0 40px; line-height: 1.7; }
+.boot { font: 12px ui-monospace, monospace; color: #7dffb3; margin: 0; animation: appear 1.4s steps(30) 1; }
+.logo { font-size: clamp(34px, 9vw, 56px); margin: 8px 0; letter-spacing: .08em; text-shadow: 2px 0 #ff2a55, -2px 0 #2ad4ff; }
+.logo.small { font-size: 28px; }
+.lead { margin: 0 0 20px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 20px; }
+.card { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px 10px; color: #111; }
+.card:hover, .card:focus-visible { background: #fff; }
+.card-icon { font-size: 30px; }
+.card-title { font-weight: 800; font-size: 16px; }
+.card-text { font-size: 12px; color: #333; }
+.badge { font-size: 12px; background: #000a8c; color: #fff; padding: 0 8px; }
+.panel { max-width: 460px; margin: 0 auto 16px; color: #111; }
+.code { font: 900 40px ui-monospace, monospace; letter-spacing: .2em; background: #fff; margin: 8px 0; }
+.error { color: #a00000; font-weight: 800; background: #fff0f0; padding: 0 8px; }
+.error:empty { display: none; }
+.note { font-size: 12px; color: #333; text-align: left; }
+input[name="code"] { text-transform: uppercase; }
+
+/* PCらしい見た目 */
+.window { background: #c0c0c0; border: 2px solid; border-color: #ececec #404040 #404040 #ececec; min-width: 0; }
+section.window, aside.window { padding: 2px; }
+.titlebar { display: flex; justify-content: space-between; gap: 8px; background: linear-gradient(90deg, #000a6e, #1084d0); color: #fff; font-weight: 800; font-size: 12px; padding: 3px 8px; }
+.window-body { padding: 8px; }
+.usage { display: flex; gap: 12px; margin-left: auto; font: 11px ui-monospace, monospace; color: #555; min-width: 130px; justify-content: flex-end; }
+.procs .name { min-width: 230px; }
+.secret { color: #8b0000; font-family: inherit; font-size: 12px; }
+.verdict { font-weight: 800; background: #fff; padding: 6px 8px; }
+body[data-screen="game"] #app { padding-bottom: 64px; }
+.taskbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; align-items: center; gap: 6px; padding: 5px 8px calc(5px + env(safe-area-inset-bottom)); background: #c0c0c0; border-top: 2px solid #ececec; }
+.taskbar .spacer { flex: 1; }
+.taskbar .start { font-weight: 900; }
+.tray-text { font-size: 12px; }
+.clock { border: 1px inset #999; padding: 1px 8px; text-align: center; line-height: 1.3; font-family: ui-monospace, monospace; }
+.booting { position: fixed; inset: 0; z-index: 40; pointer-events: none; display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: center; background: #000; color: #fff; animation: boot 1.4s ease-in forwards; }
+.spinner { width: 28px; height: 28px; border: 3px solid #fff3; border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes boot { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+
+/* 協力と対戦 */
+.online { background: #000b; color: #e8ffe9; border: 1px solid #7dffb3; padding: 8px 12px; margin-bottom: 8px; }
+.race { display: grid; grid-template-columns: 4em 1fr 8em; gap: 8px; align-items: center; }
+.race progress { width: 100%; }
+.chat { list-style: none; margin: 0 0 6px; padding: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.chat .empty { color: #9ab; }
+.chat b { color: #7dffb3; margin-right: 6px; }
+.online input[name="chat"] { flex: 1; min-width: 0; }
+.online .error { margin: 6px 0 0; }
+.daily-head { padding: 4px 0; }
+@media (prefers-reduced-motion: reduce) { .boot, .spinner { animation: none; } }
+@media (max-width: 560px) {
+  .home { padding-top: 8px; }
+  .cards { grid-template-columns: 1fr; gap: 6px; }
+  .card { display: grid; grid-template-columns: 40px 1fr auto; gap: 0 8px; align-items: center; text-align: left; padding: 8px 10px; }
+  .card-icon { grid-row: span 2; font-size: 26px; }
+  .card-title { grid-column: 2; }
+  .card-text { grid-column: 2; }
+  .card .badge { grid-column: 3; grid-row: 1 / span 2; }
+  .usage { display: none; }
+  .procs .name { min-width: 0; }
+}

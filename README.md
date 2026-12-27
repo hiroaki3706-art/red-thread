@@ -42,4 +42,4 @@ npm run build:itch   # itch.io 配布用 ZIP 生成 (release/night-shift-os-itch
 支援ボタンは、GitHub の Actions 変数 `SUPPORT_URL` を設定すると表示されます。
 
 ## 試作：ウイルス追放（謎解き）
-`/virus/` に試作があります（やさしい8章・むずかしい6章）。`/virus/#daily` は日付ごとに自動生成する毎日版（試し運用）です。コードは `src/virus/`。itch.io 用 ZIP には含めません。
+`/virus/` に試作があります（やさしい8章・むずかしい6章）。`/virus/#daily` は日付ごとに自動生成する毎日版（試し運用）です。ホーム画面から2人協力とオンライン対戦も遊べます。通信は WebRTC（PeerJS の無料公開サーバーで仲介）で、自前のサーバーはありません。コードは `src/virus/`。itch.io 用 ZIP には含めません。

@@ -1,5 +1,9 @@
 // 状態を受け取って HTML を返すだけ。操作は main.ts が受け付ける。
 import { isMuted } from '../audio';
+import { VERDICT_TEXT, describeStep, verify } from './daily/help';
+import type { Step } from './daily/modules';
+import { CHAT_MAX, ROLE_NAMES, formatTime, progress, type MatchKind, type Role } from './online/match';
+import { btn, esc } from './ui/html';
 import { nameOf } from './rules';
 import { ALL_STAGES, GLOSSARY, STAGES } from './stages';
 import type { Stage, State, VFile } from './types';
@@ -21,6 +25,23 @@ export interface DailyInfo {
   cleared: boolean;
   /** 共有ボタンの結果 */
   shared: string;
+  solution: Step[];
+  /** 解き方を見たか */
+  peeked: boolean;
+}
+
+/** 協力・対戦の間の情報 */
+export interface OnlineInfo {
+  kind: MatchKind;
+  host: boolean;
+  /** 協力での担当。対戦では null */
+  role: Role | null;
+  chat: { mine: boolean; text: string }[];
+  rival: { done: number; total: number; turns: number; broke: boolean; ms: number | null };
+  startedAt: number;
+  myMs: number | null;
+  /** 切断など、続けられない理由 */
+  error: string;
 }
 export const modeOf = (index: number): Mode => (index < 0 ? 'daily' : index < STAGES.length ? 'easy' : 'hard');
 export const firstOf = (mode: 'easy' | 'hard'): number => (mode === 'easy' ? 0 : STAGES.length);
@@ -28,6 +49,9 @@ export const firstOf = (mode: 'easy' | 'hard'): number => (mode === 'easy' ? 0 :
 export interface View {
   stage: Stage;
   daily: DailyInfo | null;
+  online: OnlineInfo | null;
+  /** 一覧と照合したファイル */
+  checked: Set<string>;
   /** 章は -1 以外。毎日版は -1 */
   index: number;
   /** 各モードで到達した章（モード内の番号） */
@@ -45,40 +69,60 @@ export interface View {
 
 const TABS: [Tab, string][] = [['procs', 'タスクマネージャー'], ['files', 'ファイル'], ['startups', '自動起動'], ['net', '通信モニタ'], ['log', 'イベントログ'], ['words', '❓ 用語']];
 
-const esc = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const btn = (act: string, id: string, label: string, extra = '') =>
-  `<button data-act="${act}" data-id="${id}" ${extra}>${label}</button>`;
 const fileById = (v: View, id: string) => v.stage.files.find((f) => f.id === id) as VFile;
 const exists = (v: View, id: string) => !v.state.deleted.includes(id);
 const label = (v: View, f: VFile) => esc(nameOf(f, v.state.turns));
 const flag = (v: View, id: string) => (v.marks.has(id) ? '<span class="flag">⚑</span>' : '');
 
+const canOperate = (v: View) => v.online?.role !== 'analyst';
+const canInspect = (v: View) => v.online?.role !== 'operator';
+const icon = (name: string) => (name.endsWith('.exe') ? '⚙️' : name.endsWith('.dll') ? '🧩' : name.endsWith('.bat') ? '📜' : name.endsWith('.txt') ? '📄' : '📦');
+/** 見えるファイル。操作担当には正規ファイル一覧を渡さない */
+const readable = (v: View, id: string) => canInspect(v) || id !== 'list';
+
 function properties(v: View, f: VFile): string {
   const locked = f.lock && !v.state.unlocked.includes(f.id);
-  return `<div class="props"><h3>${label(v, f)}</h3><dl>
-    <dt>場所</dt><dd>${esc(f.folder)}</dd><dt>署名</dt><dd>${esc(f.signer)}</dd>
-    <dt>作成日時</dt><dd>${f.created}</dd><dt>サイズ</dt><dd>${f.size}</dd><dt>ハッシュ</dt><dd>${v.state.repaired.includes(f.id) ? '修復済み（予備と一致）' : f.hash}</dd></dl>
+  const generated = modeOf(v.index) === 'daily';
+  const secret = '<span class="secret">調査担当に聞いてください</span>';
+  const hash = v.state.repaired.includes(f.id) ? '修復済み（予備と一致）' : f.hash;
+  const check = generated && canInspect(v) && f.kind !== 'data'
+    ? (v.checked.has(f.id) && !v.state.repaired.includes(f.id)
+      ? `<p class="verdict">${VERDICT_TEXT[verify(v.stage, f.id)]}</p>` : `<div class="row">${btn('check', f.id, '📋 正規ファイル一覧と照合')}</div>`) : '';
+  const ops = [
+    btn('mark', f.id, v.marks.has(f.id) ? '⚑ 印を外す' : '⚑ 怪しい印'),
+    canOperate(v) && modeOf(v.index) !== 'easy' ? btn('repair', f.id, '🔧 予備から修復') : '',
+    canOperate(v) ? btn('delete', f.id, '削除する', 'class="danger"') : '',
+  ];
+  return `<div class="props"><h3>${icon(f.name)} ${label(v, f)}</h3><dl>
+    <dt>場所</dt><dd>${esc(f.folder)}</dd><dt>署名</dt><dd>${canInspect(v) ? esc(f.signer) : secret}</dd>
+    <dt>作成日時</dt><dd>${f.created}</dd><dt>サイズ</dt><dd>${f.size}</dd><dt>ハッシュ</dt><dd>${canInspect(v) ? hash : secret}</dd></dl>
+    ${check}
     ${f.content ? `<pre>${esc(f.content)}</pre>` : ''}
-    ${locked ? `<form data-unlock="${f.id}" class="row"><input name="code" inputmode="numeric" maxlength="4" placeholder="4桁の番号" aria-label="暗証番号" autocomplete="off"><button>保護を外す</button></form>` : ''}
-    <div class="row">${btn('mark', f.id, v.marks.has(f.id) ? '⚑ 印を外す' : '⚑ 怪しい印')}${modeOf(v.index) !== 'easy' ? btn('repair', f.id, '🔧 予備から修復') : ''}${btn('delete', f.id, '削除する', 'class="danger"')}</div></div>`;
+    ${locked && canOperate(v) ? `<form data-unlock="${f.id}" class="row"><input name="code" inputmode="numeric" maxlength="4" placeholder="4桁の番号" aria-label="暗証番号" autocomplete="off"><button>保護を外す</button></form>` : ''}
+    <div class="row">${ops.join('')}</div></div>`;
 }
 
 function procsHtml(v: View): string {
   const rows = v.stage.procs.filter((p) => !p.cloaked && v.state.procs[p.id] !== 'stopped').map((p) => {
     const f = fileById(v, p.fileId);
     const asleep = v.state.procs[p.id] === 'suspended';
-    return `<li class="${asleep ? 'asleep' : ''}"><div class="name">${flag(v, f.id)}<b>${label(v, f)}</b><small>PID ${p.pid}${asleep ? '・一時停止中' : ''}</small></div>
-      <div class="row">${btn('open', f.id, '調べる')}${btn(asleep ? 'resume' : 'suspend', p.id, asleep ? '再開' : '一時停止')}${btn('kill', p.id, '終了', 'class="danger"')}</div></li>`;
+    // 見た目だけの数値。どれが偽物かの手がかりにはしない
+    const cpu = asleep ? 0 : ((p.pid * 7 + v.state.turns * 13) % 90) / 10;
+    const ops = canOperate(v)
+      ? btn(asleep ? 'resume' : 'suspend', p.id, asleep ? '再開' : '一時停止') + btn('kill', p.id, '終了', 'class="danger"') : '';
+    return `<li class="${asleep ? 'asleep' : ''}"><div class="name">${flag(v, f.id)}<span>${icon(f.name)}</span><b>${label(v, f)}</b><small>PID ${p.pid}${asleep ? '・一時停止中' : ''}</small></div>
+      <div class="usage"><span>CPU ${cpu.toFixed(1)}%</span><span>${20 + (p.pid % 180)} MB</span></div>
+      <div class="row">${btn('open', f.id, '調べる')}${ops}</div></li>`;
   });
-  return `<ul class="list">${rows.join('')}</ul>`;
+  return `<ul class="list procs">${rows.join('')}</ul>`;
 }
 
 function filesHtml(v: View): string {
-  const visible = v.stage.files.filter((f) => exists(v, f.id) && (v.showHidden || !f.hidden));
+  const visible = v.stage.files.filter((f) => exists(v, f.id) && readable(v, f.id) && (v.showHidden || !f.hidden));
   const folders = Array.from(new Set(visible.map((f) => f.folder))).sort();
   return `<label class="check"><input type="checkbox" name="hidden" data-act="hidden" ${v.showHidden ? 'checked' : ''}> 隠しファイルを表示</label>
     ${folders.map((folder) => `<h4>📁 ${esc(folder)}</h4><ul class="list">${visible.filter((f) => f.folder === folder).map((f) =>
-      `<li class="${f.hidden ? 'asleep' : ''}"><div class="name">${flag(v, f.id)}<b>${label(v, f)}</b><small>${f.created}</small></div>${btn('open', f.id, '開く')}</li>`,
+      `<li class="${f.hidden ? 'asleep' : ''}"><div class="name">${flag(v, f.id)}<span>${icon(f.name)}</span><b>${label(v, f)}</b><small>${f.created}</small></div>${btn('open', f.id, '開く')}</li>`,
     ).join('')}</ul>`).join('')}`;
 }
 
@@ -87,7 +131,7 @@ function startupsHtml(v: View): string {
     const off = v.state.disabled.includes(s.id);
     const f = fileById(v, s.fileId);
     return `<li class="${off ? 'asleep' : ''}"><div class="name"><b>${esc(s.name)}</b><small>${s.source} → ${label(v, f)}${exists(v, f.id) ? '' : '（削除済み）'}</small></div>
-      <div class="row">${exists(v, f.id) ? btn('open', f.id, '調べる') : ''}${btn('startup', s.id, off ? '有効にする' : '無効にする')}</div></li>`;
+      <div class="row">${exists(v, f.id) ? btn('open', f.id, '調べる') : ''}${canOperate(v) ? btn('startup', s.id, off ? '有効にする' : '無効にする') : ''}${off ? '<small>無効</small>' : ''}</div></li>`;
   }).join('')}</ul>`;
 }
 
@@ -96,8 +140,8 @@ function netHtml(v: View): string {
     .filter((c) => v.state.online && v.stage.procs.some((p) => p.pid === c.pid && v.state.procs[p.id] !== 'stopped'))
     .map((c) => `<li><div class="name"><b>PID ${c.pid}</b><small>→ ${esc(c.dest)}</small></div></li>`);
   return `${v.state.online ? `<ul class="list">${rows.join('')}</ul>` : '<p>ネットワークを切断中のため、通信はありません。</p>'}
-    <form data-pidop class="row pidop"><label>PIDを指定 <input name="pid" inputmode="numeric" maxlength="5" autocomplete="off"></label>
-      <button name="op" value="suspend">一時停止</button><button name="op" value="resume">再開</button><button name="op" value="kill" class="danger">終了</button></form>`;
+    ${canOperate(v) ? `<form data-pidop class="row pidop"><label>PIDを指定 <input name="pid" inputmode="numeric" maxlength="5" autocomplete="off"></label>
+      <button name="op" value="suspend">一時停止</button><button name="op" value="resume">再開</button><button name="op" value="kill" class="danger">終了</button></form>` : ''}`;
 }
 
 function bodyHtml(v: View): string {
@@ -114,14 +158,32 @@ function overlayHtml(v: View): string {
   if (!v.overlay) return '';
   if (v.overlay === 'greeting') {
     return `<div class="overlay"><div class="dialog terminal" role="dialog"><h2>${stage.title}</h2>
+      ${v.online?.role ? `<p>あなたは <b>${ROLE_NAMES[v.online.role]}</b> です。${v.online.role === 'analyst' ? 'ハッシュと正規ファイル一覧が見えます。操作は相手に頼んでください。' : '端末を操作できます。何が偽物かは相手に聞いてください。'}</p>` : ''}
       <p class="speech">&gt; ${esc(stage.greeting)}</p>${btn('begin', '', '調べ始める', 'class="primary"')}</div></div>`;
   }
   if (v.overlay === 'destroyed') {
     return `<div class="overlay"><div class="dialog bsod" role="dialog"><h2>システム破損</h2><p>${esc(v.message)}</p>
-      ${btn('restart', '', v.daily ? '最初からやり直す' : 'この章をやり直す', 'class="primary"')}</div></div>`;
+      ${v.online?.role === 'analyst' ? '<p>操作担当がやり直すのを待っています…</p>' : btn('restart', '', v.daily || v.online ? '最初からやり直す' : 'この章をやり直す', 'class="primary"')}</div></div>`;
   }
   const explain = `<div class="explain"><h3>何が起きていたのか</h3><ul>${stage.explain.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>`;
-  return `<div class="overlay"><div class="dialog" role="dialog">${v.daily ? dailyClear(v, v.daily, explain) : chapterClear(v, explain)}</div></div>`;
+  return `<div class="overlay"><div class="dialog" role="dialog">${v.online ? onlineClear(v, v.online, explain) : v.daily ? dailyClear(v, v.daily, explain) : chapterClear(v, explain)}</div></div>`;
+}
+
+export function resultText(o: OnlineInfo): string {
+  if (o.myMs === null) return '';
+  if (o.rival.ms === null) return '相手より先にクリアしました。あなたの勝ちです！';
+  return o.myMs <= o.rival.ms ? 'あなたの勝ちです！' : '相手の勝ちです。';
+}
+
+function onlineClear(v: View, o: OnlineInfo, explain: string): string {
+  const again = o.host
+    ? btn('again', '', o.kind === 'coop' ? '担当を交代してもう1問' : 'もう1戦', 'class="primary"')
+    : '<p>部屋を作った人が次の問題を始めるのを待っています…</p>';
+  const head = o.kind === 'coop' ? '二人で駆除完了' : resultText(o);
+  const times = o.kind === 'versus'
+    ? `<p class="score">あなた <b>${formatTime(o.myMs ?? 0)}</b>（${v.state.turns}手）／ 相手 <b>${o.rival.ms === null ? '駆除中' : formatTime(o.rival.ms)}</b></p>`
+    : `<p class="score">手数 <b>${v.state.turns}</b> ／ 時間 <b>${formatTime(o.myMs ?? 0)}</b></p>`;
+  return `<h2>${head}</h2>${times}${explain}<div class="row center">${again}${btn('close', '', '閉じる')}${btn('home', '', 'ホームへ')}</div>`;
 }
 
 function chapterClear(v: View, explain: string): string {
@@ -131,22 +193,23 @@ function chapterClear(v: View, explain: string): string {
     <p>再起動 ${v.state.reboots}回 ／ ヒント ${v.hintsShown}回</p>
     ${!last ? btn('jump', String(v.index + 1), '次の章へ ▶', 'class="primary"')
       : mode === 'easy' ? btn('jump', String(firstOf('hard')), '🔥 むずかしいモードへ ▶', 'class="primary"')
-        : btn('daily', '', '📅 本日の感染へ ▶', 'class="primary"')}`;
+        : btn('daily', '', '📅 本日の感染へ ▶', 'class="primary"')}${btn('home', '', 'ホームへ')}`;
 }
 
 function dailyClear(v: View, daily: DailyInfo, explain: string): string {
   return `<h2>${daily.practice ? '練習問題クリア' : `本日の感染 #${daily.number} 駆除完了`}</h2><p>${esc(v.stage.clear)}</p>
     <p class="score">手数 <b>${v.state.turns}</b>（目安 ${daily.par}）<br>再起動 ${v.state.reboots}回 ／ ヒント ${v.hintsShown}回 ／ 失敗 ${daily.fails}回
-    ${daily.practice ? '' : `<br>🔥 連続 <b>${daily.streak}</b>日`}</p>${explain}
-    <div class="row center">${daily.practice ? '' : btn('share', '', '結果を共有', 'class="primary"')}${btn('practice', '', '練習問題をもう1問', daily.practice ? 'class="primary"' : '')}${btn('close', '', '閉じる')}</div>
+    ${daily.practice ? '' : `<br>🔥 連続 <b>${daily.streak}</b>日`}${daily.peeked ? '<br>（解き方を見ました）' : ''}</p>${explain}
+    <div class="row center">${daily.practice ? '' : btn('share', '', '結果を共有', 'class="primary"')}${btn('practice', '', '練習問題をもう1問', daily.practice ? 'class="primary"' : '')}${btn('close', '', '閉じる')}${btn('home', '', 'ホームへ')}</div>
     <p role="status">${esc(daily.shared)}</p>`;
 }
 
-/** 章の選択。毎日版では、日付と練習問題のボタンになる */
+/** 章の選択。毎日版と対戦では、その情報になる */
 function chapterPicker(v: View): string {
+  if (v.online) return `<span class="daily-head">${v.online.kind === 'coop' ? `🤝 協力｜${ROLE_NAMES[v.online.role as Role]}` : '⚔️ 対戦'}</span>`;
   if (v.daily) {
     return `<div class="row"><span class="daily-head">${v.daily.practice ? '練習問題' : `#${v.daily.number} ／ 🔥 連続 ${v.daily.streak}日${v.daily.cleared ? ' ／ ✅ クリア済み' : ''}`}</span>
-      ${v.daily.practice ? btn('daily', '', '本日の問題へ') : ''}${btn('practice', '', '🎲 練習問題')}</div>`;
+      ${v.daily.practice ? btn('daily', '', '本日の問題へ') : ''}${btn('practice', '', '🎲 別の練習問題')}</div>`;
   }
   const mode = modeOf(v.index) as 'easy' | 'hard';
   const options = ALL_STAGES.map((s, i) => {
@@ -158,26 +221,72 @@ function chapterPicker(v: View): string {
   return `<select name="chapter" data-chapter aria-label="章を選ぶ">${options}</select>`;
 }
 
+/** 対戦の進み具合と、協力のチャット */
+function onlineHtml(v: View): string {
+  const o = v.online;
+  if (!o) return '';
+  const error = o.error ? `<p class="error" role="alert">${esc(o.error)}</p>` : '';
+  if (o.kind === 'versus') {
+    const mine = progress(v.stage, v.state);
+    const bar = (who: string, done: number, total: number, note: string) =>
+      `<div class="race"><span>${who}</span><progress max="${total || 1}" value="${done}"></progress><span>${done}/${total || '?'} ${note}</span></div>`;
+    const rivalNote = o.rival.ms !== null ? `🏁 ${formatTime(o.rival.ms)}` : o.rival.broke ? '💥 PCを壊した' : `${o.rival.turns}手`;
+    return `<div class="online">${bar('あなた', mine.done, mine.total, o.myMs === null ? `${v.state.turns}手` : `🏁 ${formatTime(o.myMs)}`)}${bar('相手', o.rival.done, o.rival.total, rivalNote)}${error}</div>`;
+  }
+  const lines = o.chat.slice(-5).map((c) => `<li><b>${c.mine ? 'あなた' : '相手'}</b> ${esc(c.text)}</li>`).join('');
+  return `<div class="online"><ul class="chat" aria-live="polite">${lines || '<li class="empty">相手への伝言をここで送れます。例：「syncd.exe は偽物」</li>'}</ul>
+    <form data-chat class="row"><input name="chat" maxlength="${CHAT_MAX}" placeholder="メッセージ" aria-label="メッセージ" autocomplete="off"><button>送る</button></form>${error}</div>`;
+}
+
+/** 本日の感染のヒントを使い切ったら、解き方を見られる */
+function solutionHtml(v: View): string {
+  const daily = v.daily;
+  if (!daily || v.hintsShown < v.stage.hints.length) return '';
+  if (!daily.peeked) return `<div class="row">${btn('peek', '', '📖 どうしても無理：解き方を見る')}</div>`;
+  return `<div class="hint"><b>解き方の一例</b>（途中から操作していた場合は「最初からやり直す」を押してから）<ol>${daily.solution.map((step) => `<li>${esc(describeStep(v.stage, step))}</li>`).join('')}<li>再起動して確認する</li></ol></div>`;
+}
+
+const WINDOW_TITLES: Record<Tab, string> = {
+  procs: 'タスク マネージャー', files: 'エクスプローラー', startups: 'スタートアップの管理',
+  net: 'リソース モニター', log: 'イベント ビューアー', words: 'ヘルプ',
+};
+const windowHtml = (tag: string, title: string, body: string) =>
+  `<${tag} class="window"><div class="titlebar"><span>${title}</span><span aria-hidden="true">— ▢ ✕</span></div><div class="window-body">${body}</div></${tag}>`;
+
+/** ゲーム内の時刻。操作するたびに夜が更ける */
+export const clockText = (turns: number): string => {
+  const minutes = 2 * 60 + 47 + turns;
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+};
+
 export function pageHtml(v: View): string {
   const stage = v.stage;
-  const open = v.selected && exists(v, v.selected) ? fileById(v, v.selected) : null;
-  const mode = modeOf(v.index);
+  const open = v.selected && exists(v, v.selected) && readable(v, v.selected) ? fileById(v, v.selected) : null;
   const tabs = TABS.filter(([id]) => id !== 'net' || stage.connections);
-  const modes = (['easy', 'hard'] as const).map((m) =>
-    btn('jump', String(firstOf(m) + v.reached[m]), m === 'easy' ? 'やさしい' : '🔥 むずかしい', m === mode ? 'class="on"' : '')).join('')
-    + btn('daily', '', '📅 本日の感染', mode === 'daily' ? 'class="on"' : '');
+  const network = canOperate(v)
+    ? btn('network', '', v.state.online ? '🌐 接続中（切る）' : '⛔ 切断中（つなぐ）', v.state.online ? '' : 'class="off"')
+    : `<span class="tray-text">${v.state.online ? '🌐 接続中' : '⛔ 切断中'}</span>`;
+  const retry = v.daily || v.online ? '最初からやり直す' : 'この章をやり直す';
+  const buttons = [
+    v.online ? '' : btn('hint', '', `💡 ヒント (${v.hintsShown}/${stage.hints.length})`, v.hintsShown >= stage.hints.length ? 'disabled' : ''),
+    canOperate(v) ? btn('restart', '', retry) + btn('reboot', '', '🔄 再起動して確認', 'class="primary"') : '',
+  ];
   return `
-    <header><div class="topbar"><div class="row modes">${modes}</div>${chapterPicker(v)}
-      <div class="row">${btn('network', '', v.state.online ? '🌐 ネットワーク：接続中' : '⛔ ネットワーク：切断', v.state.online ? '' : 'class="off"')}${btn('mute', '', isMuted() ? '🔇' : '🔊', 'aria-label="音の切り替え"')}</div></div>
+    <header><div class="topbar">${chapterPicker(v)}</div>
       <h1>${stage.title}</h1><p>${stage.brief}</p>
       ${stage.limit === undefined ? '' : `<p class="limit">⏳ 残り操作 ${Math.max(0, stage.limit - v.state.turns)} 回</p>`}</header>
+    ${onlineHtml(v)}
     ${v.voice ? `<p class="voice" role="status">&gt; ${esc(v.voice)}</p>` : ''}
     <nav>${tabs.map(([id, label]) => btn('tab', id, label, id === v.tab ? 'class="on"' : '')).join('')}</nav>
-    <main><section>${bodyHtml(v)}</section><aside>${open ? properties(v, open) : '<p class="empty">「調べる」か「開く」で、ファイルの詳細がここに出ます。</p>'}</aside></main>
+    <main>${windowHtml('section', WINDOW_TITLES[v.tab], bodyHtml(v))}
+      ${windowHtml('aside', 'プロパティ', open ? properties(v, open) : '<p class="empty">「調べる」か「開く」で、ファイルの詳細がここに出ます。</p>')}</main>
     <footer>
       <p class="message" role="status">${esc(v.message)}</p>
-      <div class="row">${btn('hint', '', `💡 ヒント (${v.hintsShown}/${stage.hints.length})`, v.hintsShown >= stage.hints.length ? 'disabled' : '')}${btn('restart', '', v.daily ? '最初からやり直す' : 'この章をやり直す')}${btn('reboot', '', '🔄 再起動して確認', 'class="primary"')}</div>
+      <div class="row">${buttons.join('')}</div>
       ${stage.hints.slice(0, v.hintsShown).map((h) => `<p class="hint">💡 ${esc(h)}</p>`).join('')}
+      ${solutionHtml(v)}
     </footer>
+    <div class="taskbar">${btn('home', '', '🏠 ホーム', 'class="start"')}<span class="spacer"></span>${network}
+      ${btn('mute', '', isMuted() ? '🔇' : '🔊', 'aria-label="音の切り替え"')}<span class="tray-text clock">${clockText(v.state.turns)}<br>12/27</span></div>
     ${overlayHtml(v)}`;
 }
