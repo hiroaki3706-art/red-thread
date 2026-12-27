@@ -47,7 +47,7 @@ export const CHAPTERS: Chapter[] = [
     title: '第2章 深夜の呼び出し', from: SENIOR, kind: 'defend', practice: true, seed: 6, tools: kit(2), reward: { coins: 400, xp: 120 },
     defense: guard({ patch: { web: 1 }, password: { admin: 1, db: 1 }, controls: { ids: 2 } }),
     mail: ['起こしてごめん。第1章の商社に、今度は本物の侵入者が来ています。', '落ち着いて。手を打つまで相手は待ってくれる練習ではないけれど、今回は私が横で助言します。', '顧客データベースだけは絶対に守って。'],
-    goal: '顧客データベースを守り切る', grades: ['S', 'A', 'B'],
+    goal: '情報を一つも持ち出させず、守り切る(評価A以上)', grades: ['S', 'A'],
     after: '守れた。ログに残っていた署名は「灰色」。最近あちこちで名前を聞く相手です。',
   },
   {
@@ -75,7 +75,7 @@ export const CHAPTERS: Chapter[] = [
     title: '最終章 灰色', from: '灰色', kind: 'defend', seed: 32, tools: kit(3), reward: { coins: 1500, xp: 400 },
     defense: guard({ patch: { web: 2, vpn: 1 }, password: { admin: 2, db: 2 }, controls: { ids: 2, edr: 2, mailfilter: 2 } }),
     mail: ['ずいぶん邪魔をしてくれたね。今夜、設計図をもらう。', '(霧島より追記) 今度は相手を待たせられません。時間との勝負です。'],
-    goal: '設計図を守り切る', grades: ['S', 'A', 'B'],
+    goal: '情報を一つも持ち出させず、設計図を守り切る(評価A以上)', grades: ['S', 'A'],
     after: '灰色の通信記録を警察に渡しました。あなたはもう立派な守り手です。',
   },
 ];

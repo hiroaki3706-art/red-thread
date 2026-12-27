@@ -286,3 +286,7 @@ button.mode { display: flex; gap: 12px; align-items: center; text-align: left; p
   .dash { height: auto; }
   .modes, .tiles { grid-template-columns: 1fr; }
 }
+
+/* 引き際の表示 */
+.stake { margin: 4px 0; padding: 4px 8px; border: 1px dashed var(--warn); border-radius: 4px; font-size: .85rem; color: var(--warn); }
+.overlay .dialog:has(#review) { max-height: 92vh; overflow-y: auto; }

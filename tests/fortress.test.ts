@@ -45,8 +45,24 @@ describe('hacking rules', () => {
     expect(act(b, { type: 'exploit', host: 'mail' }).error).not.toBe('');
     act(b, { type: 'exploit', host: 'mail', choice: (right + 1) % 4 });
     expect(b.access.mail).toBe(0);
-    act(b, { type: 'exploit', host: 'mail', choice: right });
-    expect(b.access.mail).toBe(1);
+    // 読み違えた手口は、もう通じない(総当たりできない)
+    expect(act(b, { type: 'exploit', host: 'mail', choice: right }).error).not.toBe('');
+    expect(b.access.mail).toBe(0);
+    expect(blocked(b, { type: 'crack', host: 'mail' })).toBe('');
+  });
+
+  it('loses everything when traced', () => {
+    const b = simulate(player().defense, player().tools, run('phish:pc privesc:pc'));
+    b.trace = 100;
+    expect(resultOf(b)).toMatchObject({ stars: 0, looted: 0, caught: true });
+  });
+
+  it('lets the other side fight back as the trace rises', () => {
+    const b = simulate(player().defense, player().tools, run('phish:pc privesc:pc creds:pc'));
+    b.trace = 74;
+    act(b, { type: 'scan', host: 'admin' });
+    expect(b.creds).toEqual([]);
+    expect(b.isolated).toEqual(['pc']);
   });
 
   it('always has exactly one password pattern that matches the leak', () => {
@@ -205,6 +221,31 @@ describe('incident response', () => {
       expect(['S', 'A', 'B', 'C']).toContain(i.over);
       expect(i.impact).toBeGreaterThan(0);
     }
+  });
+
+  it('fails when the database is left unplugged', () => {
+    const i = play(0, (now) => void (now.turn === 0 && respond(now, 'isolate', 'db')));
+    expect(i.over).toBe('C');
+  });
+
+  it('does not punish a quick fix of the unplugged database', () => {
+    const i = startIncident(player().defense, tools, 0);
+    for (const id of ['isolate', 'patch', 'reset'] as const) {
+      respond(i, id, 'db');
+      attackerTurn(i);
+    }
+    respond(i, 'restore', 'db');
+    while (!i.over) attackerTurn(i);
+    expect(i.downtime).toBe(36);
+    if (!i.battle.taken.length) expect(['S', 'A']).toContain(i.over);
+  });
+
+  it('can bring a fixed host back online', () => {
+    const i = startIncident(player().defense, tools, 0);
+    respond(i, 'isolate', 'db');
+    expect(respond(i, 'patch', 'db').error).toBe('');
+    expect(respond(i, 'restore', 'db').error).toBe('');
+    expect(i.battle.isolated).toEqual([]);
   });
 
   it('pays a limited number of times a day', () => {

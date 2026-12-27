@@ -46,6 +46,15 @@ function mix(right: string, wrong: string[], count: number, random: () => number
   return { options, answer: options.indexOf(right) };
 }
 
+/** 機能ごとに、有効かどうかが機器によって違う */
+const FEATURES = ['webdav', 'gzip', 'remote-admin', 'file-upload', 'guest-login', 'auto-sync'];
+/** 有効な機能2つと、無効な機能1つ */
+export function featuresOf(seed: number, host: HostId): { on: [string, string]; off: string } {
+  const [a, b, off] = shuffled(FEATURES, rng(seed, host, 11));
+  return { on: [a, b], off };
+}
+const GROUPS = ['users', 'backup-ops', 'print-ops', 'developers', 'helpdesk', 'auditors'];
+
 export function profileOf(seed: number, host: HostId): Profile {
   const r = rng(seed, host, 1);
   const two = (n: number) => String(n).padStart(2, '0');
@@ -63,14 +72,18 @@ function exploitPuzzle(seed: number, host: HostId, count: number): Puzzle {
   const r = rng(seed, host, 5);
   const [product, lookalike] = PRODUCTS[host];
   const v = versionNumber(seed, host);
+  const features = featuresOf(seed, host);
   const n = (max: number) => Math.floor(r() * max);
-  const entry = (name: string, from: number, to: number) => `VDB-2026-${String(1000 + n(9000))} | ${name} ${version(from)} ～ ${version(to)}`;
-  const right = entry(product, v - 1 - n(12), v + n(6));
+  const entry = (name: string, from: number, to: number, needs: string) => `VDB-2026-${String(1000 + n(9000))} | ${name} ${version(from)} ～ ${version(to)} | 条件: ${needs}`;
+  const right = entry(product, v - 1 - n(12), v + n(6), features.on[n(2)]);
+  // 版数は合うが、必要な機能が切ってある。これは必ず混ぜる
+  const trap = entry(product, v - 1 - n(9), v + 1 + n(6), features.off);
   const wrong = [
-    entry(product, v - 24, v - 1 - n(3)), entry(product, v + 1 + n(3), v + 24), entry(lookalike, v - 8, v + 8),
-    entry(product, v - 60, v - 30), entry(lookalike, v - 3, v + 3),
+    entry(product, v - 24, v - 1 - n(3), features.on[0]), entry(product, v + 1 + n(3), v + 24, features.on[1]), entry(lookalike, v - 8, v + 8, features.on[0]),
+    entry(product, v - 60, v - 30, features.on[1]), entry(lookalike, v - 3, v + 3, features.on[1]),
   ];
-  return { question: 'このバージョンに効く脆弱性はどれ？', clues: [`稼働中: ${serviceOf(seed, host)}`], ...mix(right, wrong, count, r) };
+  const options = shuffled([right, trap, ...shuffled(wrong, r).slice(0, count - 2)], r);
+  return { question: 'この機器に実際に効く脆弱性はどれ？', clues: [`稼働中: ${serviceOf(seed, host)}`, `有効な機能: ${features.on.join(', ')}`], options, answer: options.indexOf(right) };
 }
 
 function crackPuzzle(seed: number, host: HostId, known: boolean, count: number): Puzzle {
@@ -104,13 +117,18 @@ function sqliPuzzle(seed: number, count: number): Puzzle {
 function privescPuzzle(seed: number, host: HostId, count: number): Puzzle {
   const r = rng(seed, host, 10);
   const names = shuffled(SERVICES, r);
-  const line = (name: string, user: string, write: string) => `${name.padEnd(11)} 実行権限:${user} / 本体の書き換え:${write}`;
-  const right = line(names[0], 'SYSTEM', '誰でも可');
+  const [mine, also, other, another] = shuffled(GROUPS, r);
+  const line = (name: string, user: string, group: string) => `${name.padEnd(11)} 実行権限:${user} / 書き換えできる人:${group}`;
+  const right = line(names[0], 'SYSTEM', r() < 0.5 ? mine : also);
   const wrong = [
-    line(names[1], 'SYSTEM', '管理者のみ'), line(names[2], 'user', '誰でも可'), line(names[3], 'SYSTEM', '不可'),
-    line(names[4], 'SERVICE', '誰でも可'), line(names[5], 'user', '管理者のみ'),
+    line(names[1], 'SYSTEM', other), line(names[2], 'user', mine), line(names[3], 'SYSTEM', 'administrators'),
+    line(names[4], 'SERVICE', also), line(names[5], 'SYSTEM', another),
   ];
-  return { question: '管理者になる足がかりにできるのは？', clues: ['動いているサービスの一覧です。一番強い権限で動き、自分が書き換えられるものを探します。'], ...mix(right, wrong, count, r) };
+  return {
+    question: '管理者になる足がかりにできるのは？',
+    clues: [`あなたの所属グループ: ${mine}, ${also}`, '一番強い権限(SYSTEM)で動き、あなたが中身を書き換えられるサービスを探します。'],
+    ...mix(right, wrong, count, r),
+  };
 }
 
 export function puzzleFor(seed: number, type: string, host: HostId, known: boolean, count = 4): Puzzle | null {

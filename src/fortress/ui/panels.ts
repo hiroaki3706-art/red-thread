@@ -1,7 +1,7 @@
 // 右側の操作パネルと、重ねて出す画面の中身。
 import { levelOf } from '../game/progress';
 import { conditionOf } from '../game/world';
-import { ACTIONS, ACTION_IDS, blocked, isOver, noiseOf, resultOf, type ActionId, type Battle } from '../game/battle';
+import { ACTIONS, ACTION_IDS, REACT_AT, act, blocked, isOver, noiseOf, resultOf, type Action, type ActionId, type Battle, type Result } from '../game/battle';
 import { leakOf, profileOf, serviceOf, type Puzzle } from '../game/puzzle';
 import { divisionOf } from '../game/ranked';
 import { CONTROLS, CONTROL_IDS, HOSTS, TOOLS, TOOL_IDS, type HostId } from '../game/content';
@@ -90,6 +90,16 @@ export interface Deck {
   lesson: { text: string; type: ActionId; host: HostId; step: string } | null;
   /** ストーリーの目標 */
   goal: string;
+  /** 通常戦で、全部奪った時の資金。それ以外は null */
+  stake: number | null;
+}
+
+/** 次に相手がしてくることと、いま賭かっているもの */
+function threat(b: Battle, stake: number | null): string {
+  const have = resultOf(b).looted;
+  const carry = stake === null || !have ? '' : `持ち帰れる資金 <b>${Math.round(stake * have)}</b>(追跡されると全部失う)`;
+  const next = !b.reacts ? '' : b.reactions === 0 ? `追跡度${REACT_AT.password}で相手がパスワードを変える` : b.reactions === 1 ? `追跡度${REACT_AT.isolate}で相手が回線を抜く` : '相手は回線を抜いた。次は接続を切られる';
+  return carry || next ? `<p class="stake">${[carry, next].filter(Boolean).join('<br>')}</p>` : '';
 }
 
 function hint(b: Battle): string {
@@ -122,14 +132,14 @@ export function raidHtml(d: Deck): string {
   });
   const buttons = usable.map((type) => {
     const reason = blocked(b, { type, host: d.selected });
-    if (reason && !['exfil', 'sqli', 'phish', 'scan', 'osint'].includes(type)) return '';
+    if (reason && !['exfil', 'sqli', 'phish', 'scan', 'osint'].includes(type) && !b.alerted.includes(`${type}:${d.selected}`)) return '';
     const noise = type === 'clearlog' ? '追跡 −18' : `追跡 +${noiseOf(b, { type, host: d.selected })}`;
     // 失敗するかは診断するまで分からないので、診断前は基本の目安だけを出す
     const shown = b.diagnosed.includes(d.selected) || type === 'clearlog' ? noise : `追跡 +${ACTIONS[type].noise}〜`;
     return btn('op', type, `<b>${ACTIONS[type].name}</b><small>${reason || `${ACTIONS[type].role} ・ ${shown}`}</small>`, `class="op ${type} ${d.lesson?.type === type && d.lesson.host === d.selected ? 'guide' : ''}" ${off(Boolean(reason) || d.typing || isOver(b))}`);
   }).join('');
   const condition = conditionOf(b.seed);
-  return `${d.goal ? `<p class="coach"><b>目標:</b> ${d.goal}</p>` : ''}<p class="case"><b>${esc(b.world.company)}</b>(${b.world.kind}) ・ <span title="${condition.text}">${condition.name}</span></p><div class="status">${stars(r.stars)}<span>奪取データ <b>${r.percent}%</b></span></div>${meter(b.trace, '追跡度(100で切断)')}
+  return `${d.goal ? `<p class="coach"><b>目標:</b> ${d.goal}</p>` : ''}<p class="case"><b>${esc(b.world.company)}</b>(${b.world.kind}) ・ <span title="${condition.text}">${condition.name}</span></p><div class="status">${stars(r.stars)}<span>奪取データ <b>${r.percent}%</b></span></div>${meter(b.trace, '追跡度(100で切断)')}${threat(b, d.stake)}
     <h2 class="row-line">${icon(d.selected)}${h.name}</h2><p class="mono">${h.domain} / ${h.ip}</p>${intel(b, d.selected)}
     ${d.lesson ? `<p class="coach lesson"><b>${d.lesson.step}</b> ${d.lesson.text}</p>` : d.hints ? `<p class="coach">${hint(b)}</p>` : ''}<div class="ops">${buttons || '<p class="note">この機器でできることはありません。</p>'}</div>
     ${btn('disconnect', '', b.count ? '切断して終了(戦果を確定)' : 'やめて戻る', 'class="danger"')}`;
@@ -175,10 +185,27 @@ export const lessonDoneHtml = (rewarded: boolean) => dialog(`<h2>研修を修了
 
 export function resultHtml(o: Outcome): string {
   const r = o.result;
-  const tip = r.caught ? '追跡されました。失敗する操作は追跡が大きく進みます。先に脆弱性診断を。' : r.stars ? '' : 'まず社内の機器に入ることを目指しましょう。偽メールと認証情報の収集が近道です。';
-  return dialog(`<h2>${r.stars ? '侵入成功' : '侵入失敗'}</h2><p>${stars(r.stars)}</p>
+  const tip = r.caught ? '追跡されて、戦利品を全部失いました。危なくなる前に「切断して終了」しましょう。' : r.stars ? '' : 'まず社内の機器に入ることを目指しましょう。偽メールと認証情報の収集が近道です。';
+  return dialog(`<h2>${r.caught ? '追跡されました' : r.stars ? '侵入成功' : '侵入失敗'}</h2><p>${stars(r.stars)}</p>
     <p>奪取データ ${r.percent}% / 追跡度 ${r.trace}%</p><p>${o.mode === 'ranked' ? `レート ${o.rating >= 0 ? '+' : ''}${o.rating}` : `資金 +${o.coins} / 評価 ${o.trophies >= 0 ? '+' : ''}${o.trophies}`}</p>
-    ${tip ? `<p class="note">${tip}</p>` : ''}${o.mode === 'ranked' && r.stars && o.rating < 0 ? '<p class="note">星が少ないと、侵入できてもレートは下がります。星2以上を狙いましょう。</p>' : ''}<div class="row">${btn(o.mode === 'ranked' ? 'ranked-find' : 'targets', '', '次の相手', primary)}${btn('home', '', 'ホームへ')}</div>`);
+    ${tip ? `<p class="note">${tip}</p>` : ''}${o.mode === 'ranked' && r.stars && o.rating < 0 ? '<p class="note">星が少ないと、侵入できてもレートは下がります。星2以上を狙いましょう。</p>' : ''}<div id="review"><p class="note">もっとうまい手順がなかったか、調べています…</p></div>
+    <div class="row">${btn(o.mode === 'ranked' ? 'ranked-find' : 'targets', '', '次の相手', primary)}${btn('share', '', '結果をコピー')}${btn('home', '', 'ホームへ')}</div>`);
+}
+
+export const shareText = (o: Outcome, target: string) =>
+  `${TITLE}: ${target} に侵入 ${'★'.repeat(o.result.stars)}${'☆'.repeat(3 - o.result.stars)} / 奪取${o.result.percent}% / 追跡度${o.result.trace}%${o.result.caught ? '(捕まった…)' : ''}`;
+
+/** 同じ相手への、より良い手順(守りの中身を知っている場合) */
+export function reviewHtml(b: Battle, path: Action[], mine: Result): string {
+  const steps = path.map((a) => {
+    const text = `${b.world.hosts[a.host].name}で${ACTIONS[a.type].name}`;
+    act(b, { ...a });
+    return text;
+  });
+  const best = resultOf(b);
+  const better = best.stars > mine.stars || (best.stars === mine.stars && best.percent > mine.percent);
+  if (!better) return '<p class="note">これ以上の手順は見つかりませんでした。お見事です。</p>';
+  return `<details class="report" open><summary>もっとうまい手順がありました: ★${best.stars} / 奪取${best.percent}% / 追跡度${best.trace}%</summary><ol>${steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol></details>`;
 }
 
 export const retryHtml = () => dialog(`<h2>結果を送れませんでした</h2><p>通信が途切れたようです。電波の良い場所で、もう一度送ってください。</p>
@@ -188,6 +215,7 @@ export const helpHtml = () => dialog(`<h2>${TITLE} へようこそ</h2>
   <ol><li><b>守る</b>: パッチ、パスワード、ファイアウォール、監視などで自社のネットワークを固めます。守りは自動で働きます。</li>
   <li><b>攻める</b>: 相手の機器をスキャンし、侵入、権限昇格、横移動をしてデータを持ち出します。監視に追跡され切る前に切断します。</li>
   <li><b>読み解く</b>: 脆弱性はバージョン、パスワードは漏えい例、偽メールは相手の事情から選びます。</li>
+  <li><b>引き際</b>: 追跡度が100になると、集めたデータは全部失います。50でパスワードを変えられ、75で回線を抜かれます。読み違えた手口は、その機器にはもう通じません。</li>
   <li><b>星</b>: ①社内に侵入 ②重要データを半分以上奪う ③追跡度50%未満で達成。</li>
   <li><b>ランク戦</b>: 道具と守りの予算が全員同じ。実力だけでレートが動きます。</li></ol>
   <p>操作はボタンでも、端末にコマンドを打っても行えます(<code>help</code> で一覧)。<br><b>パソコンでのプレイがおすすめです。</b>スマホは横向きにしてください。</p>

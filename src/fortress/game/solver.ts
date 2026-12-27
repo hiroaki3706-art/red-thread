@@ -6,9 +6,9 @@ import { HOST_IDS } from './content';
 const MOVES: ActionId[] = ['exploit', 'crack', 'phish', 'sqli', 'privesc', 'creds', 'login', 'exfil', 'zeroday'];
 const MAX_STATES = 3000;
 
-const key = (b: Battle) => `${HOST_IDS.map((h) => b.access[h]).join('')}|${[...b.creds].sort()}|${[...b.taken].sort()}|${b.zerodays}`;
+const key = (b: Battle) => `${HOST_IDS.map((h) => b.access[h]).join('')}|${[...b.creds].sort()}|${[...b.taken].sort()}|${b.zerodays}|${[...b.isolated].sort()}|${b.reactions}`;
 const clone = (b: Battle): Battle => ({
-  ...b, access: { ...b.access }, scanned: [...b.scanned], diagnosed: [...b.diagnosed], creds: [...b.creds], taken: [...b.taken], encrypted: [...b.encrypted], isolated: [...b.isolated],
+  ...b, access: { ...b.access }, scanned: [...b.scanned], diagnosed: [...b.diagnosed], creds: [...b.creds], taken: [...b.taken], encrypted: [...b.encrypted], isolated: [...b.isolated], alerted: [...b.alerted],
 });
 
 export function solve(defense: Defense, tools: Tools, zerodays?: number, seed = 1): Action[] {

@@ -1,7 +1,7 @@
 // 緊急対応の画面と、ランク戦の守りを組む画面。
 import { ACTIONS, type Action } from '../game/battle';
 import { CONTROLS, CONTROL_IDS, HOSTS, REAL_HOSTS, type ControlId, type HostId } from '../game/content';
-import { MAX_TURNS, RESPONSES, RESPONSE_IDS, advise, reportLine, type Grade, type Incident } from '../game/incident';
+import { MAX_DOWNTIME, MAX_TURNS, RESPONSES, RESPONSE_IDS, advise, downtimeOf, reportLine, type Grade, type Incident } from '../game/incident';
 import { RANKED_BUDGET, RANKED_TOOLS, layoutPoints, stepOf } from '../game/ranked';
 import { INCIDENT_PER_DAY, INCIDENT_REWARDS, type Player } from '../game/rules';
 import { solve } from '../game/solver';
@@ -11,10 +11,10 @@ import { btn, esc } from './panels';
 
 export function briefingHtml(p: Player): string {
   return `<p>あなたの会社が狙われます。<b>情報を持ち出される前に食い止めてください。</b></p>
-    <ol class="steps"><li><b>見つける</b>: 図で点滅している機器が、いま通信が来ている場所</li><li><b>調べる</b>: 「調査する」で乗っ取られたか確認</li><li><b>止める</b>: パッチで入口をふさぎ、駆除で追い出す。${MAX_TURNS}手しのげば成功</li></ol>
+    <ol class="steps"><li><b>見つける</b>: 図で点滅している機器が、いま通信が来ている場所</li><li><b>調べる</b>: 「調査する」で乗っ取られたか確認</li><li><b>止める</b>: パッチで入口をふさぎ、駆除で追い出す。${MAX_TURNS}手しのげば成功</li><li><b>戻す</b>: 隔離は確実だが、抜いている間は損害が増える。直したら回線を戻す</li></ol>
     ${btn('incident-start', 'practice', '▶ 練習する(手を打つまで相手は待つ)', 'class="primary big"')}${btn('incident-start', 'live', '本番(時間とともに攻撃が進む)', 'class="big"')}
     <p class="note">はじめは練習がおすすめです。画面に「先輩の助言」が出ます。どちらも報酬は同じで、1日${INCIDENT_PER_DAY}回まで(今日 ${p.daily.incidents}回)。S評価で資金${INCIDENT_REWARDS.S.coins}。実際の守りや資金は減りません。</p>
-    <details><summary>評価の付け方</summary><p>手を打つと「業務影響」が増えます。隔離せず影響が小さいまま守り切るとS。顧客情報やWebの機器を隔離するか、2台以上隔離すると、守り切ってもBどまりです。守りの監視レベルが高いほど、ログが詳しく出ます。</p></details>
+    <details><summary>評価の付け方</summary><p>手を打つと「業務影響」が増えます。隔離せず影響が小さいまま守り切るとS。隔離している間は「停止の損害」が毎手増え、長いと守り切ってもB、${MAX_DOWNTIME}に達すると失敗です。守りの監視レベルが高いほど、ログが詳しく出ます。</p></details>
     ${btn('home', '', '← ホームへ', 'class="big"')}`;
 }
 
@@ -28,13 +28,18 @@ export function incidentHtml(v: IncidentView): string {
   const suggested = v.showAdvice && !i.over && advice.host === selected ? advice.id : '';
   const buttons = RESPONSE_IDS.map((id) => {
     const spec = RESPONSES[id];
-    const off = v.cooling || Boolean(i.over) || (id === 'block' ? !i.blocks : i.battle.isolated.includes(selected));
-    return btn('respond', id, `<b>${spec.name}${id === 'block' ? ` (残り${i.blocks})` : ''}</b><small>${spec.role}${spec.impact ? ` ・ 影響 +${spec.impact}` : ''}</small>`, `class="op ${suggested === id || (v.showAdvice && advice.id === id && id === 'block') ? 'guide' : ''}" ${off ? 'disabled' : ''}`);
+    const isolated = i.battle.isolated.includes(selected);
+    // 隔離中の機器は、直して戻すことだけできる
+    const unusable = id === 'block' ? !i.blocks : id === 'restore' ? !isolated : isolated && !['patch', 'reset'].includes(id);
+    const off = v.cooling || Boolean(i.over) || unusable;
+    const extra = id === 'isolate' ? ` ・ 抜いている間は毎手 +${downtimeOf(selected)}` : '';
+    return btn('respond', id, `<b>${spec.name}${id === 'block' ? ` (残り${i.blocks})` : ''}</b><small>${spec.role}${spec.impact ? ` ・ 影響 +${spec.impact}` : ''}${extra}</small>`, `class="op ${suggested === id || (v.showAdvice && advice.id === id && id === 'block') ? 'guide' : ''}" ${off ? 'disabled' : ''}`);
   }).join('');
   const action = advice.id === 'wait' ? '様子を見る' : `${advice.id === 'block' ? '' : `${i.battle.world.hosts[advice.host].name}を`}${RESPONSES[advice.id].name}`;
   const coach = !v.showAdvice ? btn('advice', '', '先輩に助言を求める') : `<div class="coach lesson"><b>先輩の助言: ${action}</b><br>${advice.reason}${
     advice.id === 'wait' || i.over ? '' : `<br>${btn('advised', `${advice.id}:${advice.host}`, 'この手を打つ', `class="primary" ${v.cooling ? 'disabled' : ''}`)}`}</div>`;
   return `${v.goal ? `<p class="case">目標: ${v.goal}</p>` : ''}<div class="status"><span>経過 <b>${i.turn}/${MAX_TURNS}</b></span><span>業務影響 <b>${i.impact}</b></span><span>${v.practice ? '練習' : '本番'}</span></div>
+    ${i.downtime ? `<div class="meter hot"><span>停止の損害(${MAX_DOWNTIME}で失敗)</span><b>${i.downtime}</b><i style="width:${Math.min(100, (i.downtime / MAX_DOWNTIME) * 100)}%"></i></div>` : ''}
     <div class="meter hot"><span>攻撃の継続時間</span><b>${Math.round((i.turn / MAX_TURNS) * 100)}%</b><i style="width:${(i.turn / MAX_TURNS) * 100}%"></i></div>
     ${coach}<h2 class="row-line">${icon(selected)}${host.name}</h2><p class="mono">${host.domain} / ${host.ip} ・ <b>${state}</b></p>
     <div class="ops">${buttons}</div>${v.practice ? btn('incident-wait', '', '何もせず次へ(様子を見る)', v.cooling ? 'disabled' : '') : ''}${btn('home', '', '対応を中止する', 'class="danger"')}`;
@@ -51,13 +56,15 @@ const VERDICT: Record<Grade, [string, string]> = {
   C: ['情報が持ち出されました', '顧客の情報が外部へ送られました。ログの host= を早めに追いましょう。'],
 };
 
-const HALTED: [string, string] = ['情報は守りましたが、業務が止まりました', '回線を抜きすぎです。狙われている機器をログで絞り、駆除やパッチで済ませましょう。'];
+const HALTED: [string, string] = ['情報は守りましたが、業務が止まりました', '回線を抜いていた時間が長すぎます。隔離した機器は、直したらすぐ戻しましょう。'];
+const DOWN: [string, string] = ['業務が持ちませんでした', '回線を抜いたままで仕事が止まりました。隔離した機器は、パッチとパスワードを直して戻しましょう。'];
 
 export function incidentResultHtml(incident: Incident, grade: Grade, reward: string): string {
   const { impact } = incident;
   const leaked = incident.battle.taken.length > 0;
-  const [title, text] = grade === 'B' && !leaked ? HALTED : VERDICT[grade];
-  const note = grade === 'C' ? `<pre class="ransom">!!! YOUR DATA HAS BEEN TAKEN !!!
+  const down = incident.downtime >= MAX_DOWNTIME;
+  const [title, text] = down ? DOWN : grade === 'B' && !leaked ? HALTED : VERDICT[grade];
+  const note = grade === 'C' && !down ? `<pre class="ransom">!!! YOUR DATA HAS BEEN TAKEN !!!
 customer_db.dump ........ 48,210 records
 contact: (この画面はゲーム内の演出です)</pre>` : '';
   return `<div class="overlay ${grade === 'C' ? 'breach' : ''}"><div class="dialog" role="dialog"><h2>${title}</h2><p class="grade g${grade}">${grade}</p>${note}

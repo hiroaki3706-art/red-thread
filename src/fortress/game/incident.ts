@@ -9,20 +9,29 @@ export const RESPONSES = {
   isolate: { name: '隔離する', role: '回線を抜く。確実だが業務が止まる', impact: 25 },
   patch: { name: '緊急パッチ', role: '穴をふさぐ。場所に応じてWAF・メール遮断・端末監視も入れる', impact: 5 },
   reset: { name: 'パスワード再設定', role: '盗まれた認証情報を無効にする', impact: 8 },
+  restore: { name: '回線を戻す', role: '隔離を解除して業務を再開する', impact: 0 },
   block: { name: '攻撃元IPを遮断', role: '相手が回線を変えるまで止まる(2回まで)', impact: 0 },
 } as const;
 export type ResponseId = keyof typeof RESPONSES;
 export const RESPONSE_IDS = Object.keys(RESPONSES) as ResponseId[];
 
 export const MAX_TURNS = 16;
+/** 隔離し続けると、この損害で業務が持たなくなる */
+export const MAX_DOWNTIME = 60;
+/** 停止の損害がこれを超えると、守り切っても評価はB */
+const HALT_DOWNTIME = 36;
 /** 隔離せず、業務影響がこれ以下ならS */
 const LIGHT_IMPACT = 45;
+/** 隔離したままにすると、1手ごとに増える損害 */
+export const downtimeOf = (host: HostId): number => (host === 'db' || host === 'web' ? 12 : 5);
 export type Grade = 'S' | 'A' | 'B' | 'C';
 
 export interface Incident {
   battle: Battle;
   turn: number;
   impact: number;
+  /** 隔離で業務が止まっていた分の損害 */
+  downtime: number;
   blocks: number;
   stunned: number;
   idle: number;
@@ -45,9 +54,9 @@ export interface Incident {
 export interface LogLine { kind: 'info' | 'ok' | 'fail' | 'alert' | 'soc'; text: string }
 
 export function startIncident(defense: Defense, tools: Tools, seed: number): Incident {
-  const battle = createBattle(structuredClone(defense), tools, seed);
+  const battle = createBattle(structuredClone(defense), tools, seed, { reacts: false });
   battle.zerodays = 0;
-  return { battle, turn: 0, impact: 0, blocks: 2, stunned: 0, idle: 0, known: {}, source: '198.51.100.23', over: null, plan: null, last: null, checked: {}, cleaned: {}, history: [] };
+  return { battle, turn: 0, impact: 0, downtime: 0, blocks: 2, stunned: 0, idle: 0, known: {}, source: '198.51.100.23', over: null, plan: null, last: null, checked: {}, cleaned: {}, history: [] };
 }
 
 const stamp = (turn: number) => `02:${String(13 + Math.floor((turn * 41) / 60)).padStart(2, '0')}:${String((turn * 41) % 60).padStart(2, '0')}`;
@@ -56,13 +65,13 @@ const SIGNS: Partial<Record<ActionId, string>> = {
   sqli: 'WebアプリがDBから大量の行を返した', privesc: '一般ユーザーが管理者権限を取得', creds: '認証情報の保管領域が読み出された', login: '深夜の管理者ログイン', exfil: '外部への大量送信',
 };
 
-/** 顧客向けの機器を抜く、または2台以上抜くと、業務が止まったとみなす */
-const halted = (b: Battle) => b.isolated.includes('db') || b.isolated.includes('web') || b.isolated.length >= 2;
-
 function finishIfDone(i: Incident): void {
   const b = i.battle;
-  if (b.taken.includes('db')) i.over = 'C';
-  else if (i.turn >= MAX_TURNS || (i.idle >= 2 && !Object.values(b.access).some(Boolean))) i.over = b.taken.length || halted(b) ? 'B' : !b.isolated.length && i.impact <= LIGHT_IMPACT ? 'S' : 'A';
+  if (b.taken.includes('db') || i.downtime >= MAX_DOWNTIME) i.over = 'C';
+  // 隔離したままでは、相手が黙っても終わらない(損害が増え続ける)
+  else if (i.turn >= MAX_TURNS || (i.idle >= 2 && !b.isolated.length && !Object.values(b.access).some(Boolean))) {
+    i.over = b.taken.length || i.downtime > HALT_DOWNTIME ? 'B' : i.downtime || i.impact > LIGHT_IMPACT ? 'A' : 'S';
+  }
 }
 
 /** 攻撃者が1手進める。守りが変わると、次の手を考え直す */
@@ -71,10 +80,14 @@ export function attackerTurn(i: Incident): LogLine[] {
   i.turn++;
   const b = i.battle;
   const at = stamp(i.turn);
-  if (i.stunned > 0) {
-    i.stunned--;
+  const down = b.isolated.reduce((n, h) => n + downtimeOf(h), 0);
+  i.impact += down;
+  i.downtime += down;
+  const outage: LogLine[] = down ? [{ kind: 'alert', text: `${at} helpdesk 「仕事が止まっています」(隔離中の損害 +${down})` }] : [];
+  if (i.stunned > 0 || i.downtime >= MAX_DOWNTIME) {
+    i.stunned = Math.max(0, i.stunned - 1);
     finishIfDone(i);
-    return [{ kind: 'info', text: `${at} fw01 攻撃元からの通信が止まっています` }];
+    return [...outage, { kind: 'info', text: `${at} fw01 攻撃元からの通信が止まっています` }];
   }
   b.trace = 0;
   b.count = 0;
@@ -84,7 +97,7 @@ export function attackerTurn(i: Incident): LogLine[] {
     i.plan = null;
     i.idle++;
     finishIfDone(i);
-    return [{ kind: 'ok', text: `${at} fw01 DROP SRC=${i.source} 不正な接続を拒否(攻撃者は手詰まりの様子)` }];
+    return [...outage, { kind: 'ok', text: `${at} fw01 DROP SRC=${i.source} 不正な接続を拒否(攻撃者は手詰まりの様子)` }];
   }
   i.idle = 0;
   i.history.push({ turn: i.turn, type: move.type, host: move.host, ok: succeeds(b, move) });
@@ -95,7 +108,7 @@ export function attackerTurn(i: Incident): LogLine[] {
   // 外から直接届くのは公開区画と偽メールだけ。持ち出しは内から外へ出る
   const outside = move.type === 'phish' || (INTERNET_FACING.includes(move.host) && !b.access[move.host]);
   const route = move.type === 'exfil' ? `SRC=${host.ip} DST=${i.source} DPT=443` : `SRC=${outside ? i.source : '10.0.x.x(内部)'} DST=${host.ip} DPT=${move.type === 'phish' ? 25 : host.ports[0].split('/')[0]}`;
-  const lines: LogLine[] = [{ kind: 'info', text: `${at} fw01 kernel: ACCEPT ${route}` }];
+  const lines: LogLine[] = [...outage, { kind: 'info', text: `${at} fw01 kernel: ACCEPT ${route}` }];
   if (watch > 0 || move.type === 'exfil') {
     lines.push({ kind: move.type === 'exfil' || move.type === 'privesc' ? 'alert' : 'soc', text: `${at} ${watch > 1 ? 'edr' : 'ids'} 警告: ${SIGNS[move.type]} host=${host.domain}` });
     if (watch > 1 && b.access[move.host]) i.known[move.host] = b.access[move.host];
@@ -121,7 +134,9 @@ export function respond(i: Incident, id: ResponseId, host: HostId): { error: str
     return { error: '', lines: [{ kind, text: `${at} soc> ${text}` }] };
   };
   if (id !== 'block' && (!h || host === 'decoy' && !b.defense.controls.honeypot)) return no('その機器はありません。');
-  if (id !== 'block' && b.isolated.includes(host)) return no('その機器は隔離済みです。');
+  const isolated = b.isolated.includes(host);
+  if (isolated && (id === 'inspect' || id === 'clean' || id === 'isolate')) return no('その機器は隔離済みです。');
+  if (id === 'restore' && !isolated) return no('その機器は隔離していません。');
   switch (id) {
     case 'inspect': {
       const level = b.access[host];
@@ -157,6 +172,10 @@ export function respond(i: Incident, id: ResponseId, host: HostId): { error: str
       b.defense.password[host] = 3;
       b.creds = b.creds.filter((x) => x !== host);
       return done('ok', `${h.domain} の管理者パスワードを再設定しました`);
+    case 'restore':
+      b.isolated = b.isolated.filter((x) => x !== host);
+      i.known[host] = 0;
+      return done('ok', `${h.domain} の回線を戻しました`);
     case 'block':
       if (!i.blocks) return no('遮断はもう使えません。');
       i.blocks--;
@@ -178,6 +197,13 @@ export function advise(i: Incident): Advice {
   const open = (h: HostId) => !b.isolated.includes(h);
   const patched = (h: HostId) => h === 'decoy' || b.defense.patch[h] >= 3;
   const locked = (h: HostId) => h === 'decoy' || b.defense.password[h] >= 3;
+  // 隔離中は損害が増え続けるので、直してすぐ戻す
+  const down = b.isolated[0];
+  if (down) {
+    if (!patched(down)) return { id: 'patch', host: down, reason: `隔離している間に、${name(down)}の穴をふさぎます。` };
+    if (!locked(down)) return { id: 'reset', host: down, reason: `戻す前に、${name(down)}のパスワードも変えます。` };
+    return { id: 'restore', host: down, reason: `${name(down)}は直りました。損害が増えるので、すぐ回線を戻します。` };
+  }
   if ((i.known.db ?? 0) > 0 && open('db')) return { id: 'isolate', host: 'db', reason: `一番大事な${name('db')}に入られています。迷わず回線を抜きます。` };
   const owned = (Object.keys(i.known) as HostId[]).find((h) => (i.known[h] ?? 0) > 0 && open(h));
   if (owned) {

@@ -1,5 +1,5 @@
 // ハッキングの進行。乱数は使わないので、サーバーが同じ操作列から同じ結果を出せる。
-import { leakOf, profileOf, puzzleFor, serviceOf, lureOf, type Puzzle } from './puzzle';
+import { featuresOf, leakOf, profileOf, puzzleFor, serviceOf, lureOf, type Puzzle } from './puzzle';
 import { CONTROL_IDS, HOST_IDS, INTERNET_FACING, REAL_HOSTS, type ControlId, type HostId, type RealHost, type ToolId } from './content';
 import { GRADES, conditionOf, worldOf, type World } from './world';
 import { unlockLevel } from './progress';
@@ -29,7 +29,7 @@ export const ACTIONS: Record<ActionId, { name: string; role: string; noise: numb
   exfil: { name: 'データを持ち出す', role: '情報を外へ送る。成功すると報酬', noise: 15 },
   encrypt: { name: '暗号化して脅す', role: 'ランサムウェア。追加の報酬だが非常に目立つ', noise: 25 },
   clearlog: { name: 'ログを消す', role: '痕跡を消して追跡を遅らせる(2回まで)', noise: 0 },
-  zeroday: { name: 'ゼロデイ攻撃', role: '未公表の弱点。どんな守りも破って管理者になる', noise: 4 },
+  zeroday: { name: 'ゼロデイ攻撃', role: '未公表の弱点。どんな守りも破るが、大きく目立つ', noise: 18 },
 };
 
 export const MAX_ACTIONS = 60;
@@ -63,8 +63,19 @@ export interface Battle {
   level: number;
   /** 回線から切り離された機器 */
   isolated: HostId[];
+  /** 読み違えて警戒された手口("exploit:web" の形)。この侵入ではもう使えない */
+  alerted: string[];
+  /** 相手の担当者が反撃してくるか(研修と緊急対応では反撃しない) */
+  reacts: boolean;
+  /** 済んだ反撃の数 */
+  reactions: number;
 }
-export interface Options { grade?: number; level?: number }
+export interface Options { grade?: number; level?: number; reacts?: boolean }
+
+/** 追跡度がこの値に達すると、相手が順に手を打つ */
+export const REACT_AT = { password: 50, isolate: 75 } as const;
+/** 反撃で回線を抜かれる順(入口に近いものから) */
+const CUT_ORDER: HostId[] = ['web', 'mail', 'vpn', 'pc', 'admin', 'file'];
 
 export const emptyDefense = (): Defense => ({
   patch: Object.fromEntries(REAL_HOSTS.map((h) => [h, 0])) as Record<RealHost, number>,
@@ -74,8 +85,8 @@ export const emptyDefense = (): Defense => ({
 
 export interface Line { kind: 'cmd' | 'ok' | 'fail' | 'info' | 'alert' | 'soc'; text: string }
 
-export const createBattle = (defense: Defense, tools: Tools, seed = 1, { grade = 0, level = 99 }: Options = {}): Battle => ({
-  defense, tools, seed, osint: false, trace: 0, world: worldOf(seed), grade, level, isolated: [],
+export const createBattle = (defense: Defense, tools: Tools, seed = 1, { grade = 0, level = 99, reacts = true }: Options = {}): Battle => ({
+  defense, tools, seed, alerted: [], reacts, reactions: 0, osint: false, trace: 0, world: worldOf(seed), grade, level, isolated: [],
   access: Object.fromEntries(HOST_IDS.map((h) => [h, 0])) as Record<HostId, number>,
   scanned: [], diagnosed: [], creds: [], taken: [], encrypted: [],
   zerodays: (tools.exploit >= 3 ? 2 : 1) + conditionOf(seed).zerodays, wipes: 2, count: 0,
@@ -105,6 +116,7 @@ export function blocked(b: Battle, { type, host }: Action): string {
   if (!exists(b.defense, host) || b.isolated.includes(host)) return 'その機器は見つかりません。';
   if ((type === 'encrypt' || type === 'clearlog') && b.level < unlockLevel(type)) return `レベル${unlockLevel(type)}で使えるようになります。`;
   const access = b.access[host];
+  if (b.alerted.includes(`${type}:${host}`)) return '読み違えて警戒されました。この手はもう通じません。別の手口か経路を探してください。';
   if (type === 'osint') return host !== 'pc' ? '公開情報の調査は社員PCを選んで行います。' : b.osint ? '調査済みです。' : '';
   if (type === 'phish') return host !== 'pc' ? '偽メールの宛先は社員PCです。' : access ? 'すでに侵入しています。' : '';
   if (type === 'clearlog') return !access ? '侵入した機器でだけ消せます。' : !b.wipes ? 'もう消せるログがありません。' : '';
@@ -187,6 +199,7 @@ export function act(b: Battle, action: Action): { error: string; lines: Line[] }
       say('PORT      STATE  SERVICE');
       h.ports.forEach((p) => say(`${`${p.split('/')[0]}/tcp`.padEnd(10)}open   ${p.split('/')[1]}`, 'ok'));
       say(`バージョン: ${serviceOf(b.seed, host)} / OS推定: ${h.os}`);
+      say(`有効な機能: ${featuresOf(b.seed, host).on.join(', ')}`);
       say(`漏えい情報の照合: 担当者の古いパスワード「${leakOf(b.seed, host)}」を確認`);
       say(`Done: 1 host up, ${h.ports.length} ports open`);
       break;
@@ -204,7 +217,7 @@ export function act(b: Battle, action: Action): { error: string; lines: Line[] }
       if (ok) {
         b.access[host] = 1;
         say(`[+] シェルを取得しました (user@${h.domain})`, 'ok');
-      } else if (wrong) say(type === 'exploit' ? '[-] 失敗: このバージョンは影響を受けません' : '[-] 失敗: 辞書に一致するパスワードがありません', 'fail');
+      } else if (wrong) say(type === 'exploit' ? '[-] 失敗: 版数か、必要な機能が合っていません' : '[-] 失敗: 辞書に一致するパスワードがありません', 'fail');
       else if (type === 'exploit') say('[-] 失敗: 修正パッチが適用されています', 'fail');
       else say(mfaOn(d, host) ? '[-] 失敗: 多要素認証を要求されました' : d.controls.firewall >= 1 && (host === 'web' || host === 'mail') ? '[-] 失敗: ファイアウォールがSSHを遮断しています' : '[-] 失敗: パスワードが強すぎます', 'fail');
       break;
@@ -261,6 +274,10 @@ export function act(b: Battle, action: Action): { error: string; lines: Line[] }
       say(`[+] ${h.domain} のログを消去(追跡度が下がりました)`, 'ok');
       break;
   }
+  if (wrong) {
+    b.alerted.push(`${type}:${host}`);
+    say('!! 相手が警戒しました。この機器には同じ手口がもう通じません', 'alert');
+  }
   if (host === 'decoy' && type !== 'scan' && type !== 'vuln') {
     b.trace += DECOY_ALARM[d.controls.honeypot];
     say('!! これはおとりサーバーだった。監視チームが気づいた', 'alert');
@@ -268,8 +285,28 @@ export function act(b: Battle, action: Action): { error: string; lines: Line[] }
   b.trace = Math.min(LIMIT, b.trace + noise);
   const watching = NETWORK.includes(type) ? d.controls.ids : d.controls.edr;
   if (watching && noise >= 6) say(`[傍受した監視アラート] ${clock(b)} ${ALERTS[type] ?? '不審な操作'} (重要度${noise >= 18 ? '高' : '中'}) 送信元 198.51.100.23 → ${h.ip}`, 'soc');
-  if (b.trace >= LIMIT) say('!! 追跡されました。接続が遮断されます', 'alert');
+  if (b.trace >= LIMIT) say('!! 追跡されました。接続が遮断され、集めたデータはすべて失われました', 'alert');
+  else react(b, host, say);
   return { error: '', lines };
+}
+
+/** 相手の担当者の反撃。追跡度だけで決まるので、同じ操作列なら同じ結果になる */
+function react(b: Battle, current: HostId, say: (text: string, kind: Line['kind']) => void): void {
+  if (!b.reacts) return;
+  if (b.reactions === 0 && b.trace >= REACT_AT.password) {
+    b.reactions = 1;
+    const lost = b.creds.filter((h) => !b.access[h]);
+    b.creds = b.creds.filter((h) => b.access[h]);
+    say(lost.length ? '!! 相手の担当者がパスワードを変更しました。未使用の認証情報は使えません' : '!! 相手の担当者が調査を始めました。次は回線を抜いてきます', 'alert');
+  }
+  if (b.reactions === 1 && b.trace >= REACT_AT.isolate) {
+    b.reactions = 2;
+    const cut = CUT_ORDER.find((h) => h !== current && b.access[h] > 0);
+    if (!cut) return;
+    b.isolated.push(cut);
+    b.access[cut] = 0;
+    say(`!! 相手の担当者が ${b.world.hosts[cut].domain} の回線を抜きました`, 'alert');
+  }
 }
 
 /** 端末に出す時刻。深夜2時13分から、操作のたびに進む(乱数を使わない) */
@@ -285,6 +322,8 @@ const ALERTS: Partial<Record<ActionId, string>> = {
 export interface Result { stars: number; percent: number; looted: number; trace: number; caught: boolean }
 
 export function resultOf(b: Battle): Result {
+  // 追跡され切ったら、持ち帰れるものは何もない
+  if (b.trace >= LIMIT) return { stars: 0, percent: 0, looted: 0, trace: b.trace, caught: true };
   const has = (x: string) => b.taken.includes(x);
   const data = (has('file') ? SHARE.file : 0) + (has('db') ? SHARE.db : has('sqli') ? SHARE.sqli : 0);
   const ransom = b.encrypted.length ? ((3 - b.defense.controls.backup) / 3) * 0.15 : 0;
@@ -295,7 +334,7 @@ export function resultOf(b: Battle): Result {
     percent: Math.round(data * 100),
     looted: Math.min(1, data + ransom),
     trace: b.trace,
-    caught: b.trace >= LIMIT,
+    caught: false,
   };
 }
 
