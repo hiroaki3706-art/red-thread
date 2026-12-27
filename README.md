@@ -40,3 +40,6 @@ npm run build:itch   # itch.io 配布用 ZIP 生成 (release/night-shift-os-itch
 ## 公開
 `main` へ push すると GitHub Pages に自動デプロイされます。
 支援ボタンは、GitHub の Actions 変数 `SUPPORT_URL` を設定すると表示されます。
+
+## 試作：ウイルス追放（謎解き）
+`/virus/` に3章の試作があります。コードは `src/virus/`。itch.io 用 ZIP には含めません。
