@@ -85,5 +85,4 @@ export const reward = (profile: Profile, coins: number, trophies = 0): Profile =
 export const addWork = (profile: Profile, work: Work): Profile =>
   ({ ...profile, works: [work, ...profile.works.filter((w) => w.code !== work.code)].slice(0, WORKS_MAX) });
 
-const RANKS: [number, string][] = [[600, '👑 伝説の管理者'], [300, '💎 主任エンジニア'], [150, '🥇 熟練の保守員'], [60, '🥈 見習い保守員'], [0, '🥉 新人']];
-export const rankName = (trophies: number): string => (RANKS.find(([min]) => trophies >= min) as [number, string])[1];
+export { rankName } from '../heist/ranks';

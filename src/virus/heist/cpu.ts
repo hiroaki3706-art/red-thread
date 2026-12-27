@@ -1,45 +1,58 @@
-// ひとりで遊ぶときの相手。人が反応できる間隔で、1手ずつ打つ。
-import { LEGIT_LINKS, damageOf, linked, type Heist, type Move, type Side } from './engine';
+// ひとりで遊ぶときの相手。ランクが上がるほど、手が増えて気づくのも早い。
+import { damageOf, linked, type Heist, type Move, type Side } from './engine';
+import type { Rank } from './ranks';
+import { DISGUISES, LURES } from './world';
 
-/** 何秒ごとに考えるか */
-export const CPU_PACE: Record<Side, number> = { attacker: 2, defender: 10 };
-
-export function cpuMove(h: Heist, side: Side, random: () => number): Move | null {
-  return side === 'attacker' ? attack(h, random) : defend(h, random);
+export function cpuMove(h: Heist, side: Side, rank: Rank, random: () => number): Move | null {
+  return side === 'attacker' ? attack(h, rank.skill, random) : defend(h, rank, random);
 }
 
-function attack(h: Heist, random: () => number): Move | null {
+function attack(h: Heist, skill: number, random: () => number): Move | null {
   if (h.tasks.attacker) return null;
   if (!h.implant?.running) {
-    if (h.implant?.autorun || h.mails.some((m) => m.evil)) return null;
+    if (h.implant?.autorun) return null;
     if (h.blocked.includes(h.ip)) return { type: 'rotate' };
-    const disguise = Math.floor(random() * 3);
-    if (random() < 0.6 || h.passwordLock > 0) return { type: 'phish', lure: Math.floor(random() * 3), disguise };
-    return h.online ? { type: 'brute', disguise } : null;
+    const disguise = Math.floor(random() * DISGUISES.length);
+    if (h.online && (h.account || (h.passwordLock === 0 && random() < 0.5))) return { type: 'brute', disguise };
+    return h.mails.some((m) => m.evil) ? null : { type: 'phish', lure: Math.floor(random() * LURES.length), disguise };
   }
   if (h.blocked.includes(h.ip)) return { type: 'rotate' };
   if (!linked(h) || h.transfer) return null;
   if (!h.scanned) return { type: 'scan' };
-  if (!h.implant.autorun && random() < 0.5) return { type: 'persist' };
-  const target = h.secrets.filter((s) => !s.encrypted && s.sent < s.size).sort((a, b) => b.value / b.size - a.value / a.size)[0];
-  return target ? { type: 'steal', id: target.id, speed: random() < 0.75 ? 'fast' : 'stealth' } : null;
+  if (skill >= 1 && !h.implant.autorun && random() < 0.5) return { type: 'persist' };
+  if (skill >= 2 && !h.admin && random() < 0.12) return { type: 'escalate' };
+  if (skill >= 2 && h.admin && !h.account && random() < 0.5) return { type: 'account' };
+  if (skill >= 2 && h.admin && h.log.length > 6 && random() < 0.3) return { type: 'wipe' };
+  if (skill >= 3 && !h.keylog && h.secrets.some((s) => s.encrypted && s.sent < s.size) && random() < 0.5) return { type: 'keylog' };
+  const target = h.secrets.filter((s) => (!s.encrypted || h.keylog) && s.sent < s.size && !(s.decoy && s.checked))
+    .sort((a, b) => b.value / b.size - a.value / a.size)[0];
+  if (!target) return null;
+  if (skill >= 2 && !target.checked && target.value >= 25 && random() < 0.15) return { type: 'peek', id: target.id };
+  if (skill >= 2 && !target.packed && target.size >= 40 && random() < 0.3) return { type: 'pack', id: target.id };
+  // 初級の相手は、遅い送り方も混ぜるので追いつける
+  const quiet = random() < (skill === 0 ? 0.6 : 0.1 + skill * 0.04);
+  return { type: 'steal', id: target.id, speed: quiet ? 'stealth' : 'fast' };
 }
 
-function defend(h: Heist, random: () => number): Move | null {
+function defend(h: Heist, rank: Rank, random: () => number): Move | null {
+  const { skill, notice } = rank;
   if (!h.online) return { type: 'network' };
   const mail = h.mails.find((m) => m.evil);
-  if (mail && random() < 0.25) return { type: 'trash', mail: mail.id };
+  if (mail && mail.age > 6 && random() < 0.08 + skill * 0.07) return { type: 'trash', mail: mail.id };
   const i = h.implant;
-  const alarmed = Boolean(i?.found) || (h.transfer?.speed === 'fast' && h.transfer.seconds >= 6) || (damageOf(h) > 10 && random() < 0.5);
   if (i?.found) return { type: 'quarantine' };
-  if (i?.autorun && alarmed) return { type: 'unrun', name: i.name };
-  if (i?.running && alarmed) {
-    return random() < 0.5 && h.blockCooldown === 0 && !LEGIT_LINKS.some((l) => l.ip === h.ip)
-      ? { type: 'block', ip: h.ip } : { type: 'kill', pid: i.pid };
+  const loud = h.transfer?.speed === 'fast' && h.transfer.seconds >= Math.max(6, notice / 3);
+  const noticed = Boolean(i) && (loud || (i?.age ?? 0) >= notice);
+  if (i && noticed && random() < 0.55) {
+    if (i.autorun && skill >= 1) return { type: 'unrun', name: i.name };
+    if (i.running && skill >= 2 && h.blockCooldown === 0 && random() < 0.4) return { type: 'block', ip: h.ip };
+    if (i.running) return { type: 'kill', pid: i.pid };
   }
+  if (h.account && skill >= 2 && random() < 0.15) return { type: 'deluser', name: 'support_svc' };
   if (h.tasks.defender) return null;
-  if (h.log.slice(-3).some((l) => l.includes('4625'))) return { type: 'password' };
-  const valuable = h.secrets.filter((s) => !s.encrypted && s.sent < s.size).sort((a, b) => b.value - a.value)[0];
-  if (random() < 0.2 && valuable) return { type: 'encrypt', id: valuable.id };
-  return random() < 0.15 ? { type: 'antivirus' } : null;
+  if (skill >= 1 && h.passwordLock === 0 && h.log.slice(-4).some((l) => l.includes('4625') && !l.includes('社内'))) return { type: 'password' };
+  if (skill >= 3 && !h.secrets.some((s) => s.decoy) && random() < 0.15) return { type: 'decoy' };
+  const valuable = h.secrets.filter((s) => !s.encrypted && !s.decoy && s.sent < s.size).sort((a, b) => b.value - a.value)[0];
+  if (skill >= 1 && valuable && random() < 0.03 + skill * 0.03) return { type: 'encrypt', id: valuable.id };
+  return skill >= 2 && damageOf(h) > 15 && random() < 0.2 ? { type: 'antivirus' } : null;
 }

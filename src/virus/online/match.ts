@@ -27,9 +27,9 @@ export type Message =
   | { t: 'mark'; id: string }
   | { t: 'chat'; text: string }
   /** 攻防戦：ホストが進めた状態と、ゲストの担当 */
-  | { t: 'heist'; state: Heist; guest: Side }
+  | { t: 'heist'; state: Heist; guest: Side; points: number }
   /** 攻防戦：ゲストの準備完了と、ゲストのPCの対策 */
-  | { t: 'ready'; defense: Defense }
+  | { t: 'ready'; defense: Defense; points: number }
   /** 攻防戦：ゲストの操作 */
   | { t: 'move'; move: Move };
 
@@ -47,9 +47,9 @@ export function parseMessage(raw: unknown): Message | null {
     || (m.t === 'mark' && str(m.id))
     || (m.t === 'chat' && str(m.text))
     || (m.t === 'live' && isLive(m.name) && str(m.id))
-    || (m.t === 'heist' && isHeist(m.state) && (m.guest === 'attacker' || m.guest === 'defender'))
+    || (m.t === 'heist' && isHeist(m.state) && (m.guest === 'attacker' || m.guest === 'defender') && num(m.points))
     || (m.t === 'move' && isMove(m.move))
-    || (m.t === 'ready' && typeof m.defense === 'object' && m.defense !== null);
+    || (m.t === 'ready' && typeof m.defense === 'object' && m.defense !== null && num(m.points));
   return ok ? (raw as Message) : null;
 }
 

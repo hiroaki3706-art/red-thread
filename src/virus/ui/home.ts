@@ -1,4 +1,6 @@
 // ホーム画面と、オンラインの待合室。
+import { WIN_DAMAGE } from '../heist/engine';
+import { RANKS, nextRank, rankName, rankOf } from '../heist/ranks';
 import { isMuted } from '../../audio';
 import { CODE_LENGTH, type MatchKind } from '../online/match';
 import type { Profile } from '../base/profile';
@@ -22,6 +24,8 @@ export interface Lobby {
   step: 'choose' | 'waiting' | 'joining';
   code: string;
   error: string;
+  /** 自分のランクポイント */
+  points: number;
 }
 
 const card = (act: string, id: string, icon: string, title: string, text: string, badge = '') =>
@@ -47,16 +51,27 @@ export function homeHtml(h: HomeInfo): string {
   </div>`;
 }
 
+/** ランクの状況と、練習・ランク戦の入口 */
+function rankHtml(points: number): string {
+  const next = nextRank(points);
+  const ladder = RANKS.map((r) => `<li class="${r === rankOf(points) ? 'now' : ''}">${r.icon}<small>${r.name}<br>${r.min}〜</small></li>`).join('');
+  return `<p class="rank-now">あなたのランク：<b>${rankName(points)}</b>（${points}P${next ? `・${next.name}まであと${next.min - points}P` : '・最高ランク'}）</p>
+    <ol class="ladder">${ladder}</ol>
+    <p>はじめての人はこちら</p><div class="row center">${btn('tutorial', 'defender', '🎓 守りを練習')}${btn('tutorial', 'attacker', '🎓 攻撃を練習')}</div>
+    <p>ランク戦（CPU）：上のランクほど相手は速く、手が増えます</p><div class="row center">${btn('cpu', 'defender', '🛡 守る', 'class="primary"')}${btn('cpu', 'attacker', '😈 盗む', 'class="primary"')}</div>
+    <p>友だちと戦う（部屋を作った人が最初は防御側。勝敗でランクが動きます）</p>`;
+}
+
 export function lobbyHtml(l: Lobby): string {
   const coop = l.kind === 'coop';
   const about = coop
     ? '<p><b>調査担当</b>はハッシュや正規ファイル一覧を見られますが、操作できません。<b>操作担当</b>は操作できますが、ハッシュが見えません。話しながら進めてください（通話するか、画面内のチャットを使います）。</p>'
-    : '<p>3分間、二人が<b>同時に</b>動きます。攻撃側は侵入して情報を盗み、防御側は見張って守ります。被害が40以上なら攻撃側の勝ちです。</p>';
+    : `<p>3分間、二人が<b>同時に</b>動きます。攻撃側は侵入して情報を盗み、防御側は見張って守ります。被害が${WIN_DAMAGE}以上なら攻撃側の勝ちです。</p>`;
   const body = l.step === 'waiting'
     ? `<p>この合言葉を相手に伝えてください。</p><p class="code">${esc(l.code)}</p>
        <div class="row center">${btn('copy-code', l.code, '合言葉をコピー', 'class="primary"')}</div><p>相手の参加を待っています…</p>`
     : l.step === 'joining' ? '<p>接続しています…</p>'
-      : `${coop ? '' : `<div class="row center">${btn('cpu', 'defender', '🛡 CPUから守る', 'class="primary"')}${btn('cpu', 'attacker', '😈 CPUから盗む', 'class="primary"')}</div><p>友だちと戦う場合（部屋を作った人が最初は防御側）：</p>`}<div class="row center">${btn('host', '', '部屋を作る', coop ? 'class="primary"' : '')}</div>
+      : `${coop ? '' : rankHtml(l.points)}<div class="row center">${btn('host', '', '部屋を作る', coop ? 'class="primary"' : '')}</div>
          <p>または、相手の合言葉を入力して参加します。</p>
          <form data-join class="row center"><input name="code" maxlength="${CODE_LENGTH}" placeholder="合言葉" aria-label="合言葉" autocomplete="off" autocapitalize="characters" required><button>参加する</button></form>`;
   return `<div class="home"><h1 class="logo small">${coop ? '🤝 2人で協力' : '⚔️ 情報の攻防戦'}</h1>
