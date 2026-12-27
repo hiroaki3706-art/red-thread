@@ -1,8 +1,9 @@
 // サーバーがないときの保存先。相手はCPUで、記録はこのブラウザの中だけ。
 import { simulate, resultOf, type Action } from '../game/battle';
 import { makeName } from '../game/league';
-import { npcAttack, npcPlayer } from '../game/npc';
-import { apply, lootOf, newPlayer, outcomeOf, settleAttacker, settleDefender, targetOf, type Player, type Target } from '../game/rules';
+import { npcAttack, npcLayout, npcPlayer } from '../game/npc';
+import { RANKED_TOOLS } from '../game/ranked';
+import { apply, newPlayer, outcomeOf, refresh, settleAttacker, settleDefender, targetOf, type Mode, type Player, type Target } from '../game/rules';
 import type { Backend, DefenseRecord, Raid } from './backend';
 
 export const SAVE_KEY = 'ops-save';
@@ -18,7 +19,7 @@ export function localBackend(storage: Pick<Storage, 'getItem' | 'setItem'>, now:
   const load = (): Save => {
     try {
       const value = JSON.parse(storage.getItem(KEY) ?? 'null') as Save | null;
-      return value?.player?.defense ? value : fresh();
+      return value?.player?.defense ? { ...value, player: refresh(value.player, now()) } : fresh();
     } catch {
       return fresh();
     }
@@ -37,10 +38,11 @@ export function localBackend(storage: Pick<Storage, 'getItem' | 'setItem'>, now:
   /** 留守の間の攻撃を1回だけ起こす */
   const visitor = () => {
     if (now() - save.raidedAt < RAID_EVERY || now() < save.player.shieldUntil) return;
-    const { player: foe, actions } = npcAttack(save.seed++, save.player);
-    const b = simulate(save.player.defense, foe.tools, actions);
-    const outcome = outcomeOf(resultOf(b), lootOf(save.player), foe.trophies, save.player.trophies);
-    save.log = [{ id: `d${save.seed}`, at: now(), attacker: foe.name, defense: save.player.defense, tools: foe.tools, actions, outcome }, ...save.log].slice(0, LOG_MAX);
+    const raidSeed = save.seed++;
+    const { player: foe, actions } = npcAttack(raidSeed, save.player);
+    const battle = simulate(save.player.defense, foe.tools, actions, raidSeed);
+    const outcome = outcomeOf(resultOf(battle), 'casual', targetOf(save.player), foe);
+    save.log = [{ id: `d${save.seed}`, at: now(), attacker: foe.name, defense: save.player.defense, tools: foe.tools, actions, seed: raidSeed, outcome }, ...save.log].slice(0, LOG_MAX);
     save.player = settleDefender(save.player, outcome, now());
     save.raidedAt = now();
   };
@@ -58,22 +60,29 @@ export function localBackend(storage: Pick<Storage, 'getItem' | 'setItem'>, now:
       write();
       return Promise.resolve(result);
     },
-    targets: () => {
-      offered = [-60, 0, 70].map((gap) => targetOf(npcPlayer(save.seed++, Math.max(0, save.player.trophies + gap), now()), true));
+    targets: (mode: Mode) => {
+      offered = [-60, 0, 70].map((gap) => {
+        const seed = save.seed++;
+        const foe = npcPlayer(seed, Math.max(0, save.player.trophies + gap), now());
+        if (mode === 'casual') return targetOf(foe, mode, true);
+        // ランク戦のCPUは、同じ予算で守る
+        return targetOf({ ...foe, rating: Math.max(800, save.player.rating + gap), layout: npcLayout(seed) }, mode, true);
+      });
       write();
       return Promise.resolve(offered);
     },
     startRaid: (targetId) => {
       const target = offered.find((t) => t.id === targetId);
       if (!target) return Promise.reject(new Error('相手が見つかりません。もう一度探してください。'));
-      pending = { id: `r${save.seed++}`, target, tools: { ...save.player.tools } };
+      const seed = save.seed++;
+      pending = { id: `r${seed}`, target, tools: target.mode === 'ranked' ? RANKED_TOOLS : { ...save.player.tools }, seed: seed * 131 };
       return Promise.resolve(pending);
     },
     finishRaid: (raidId, actions: Action[]) => {
       if (!pending || pending.id !== raidId) return Promise.reject(new Error('この攻撃は終了しています。'));
-      const b = simulate(pending.target.defense, pending.tools, actions);
-      const outcome = outcomeOf(resultOf(b), pending.target.loot, save.player.trophies, pending.target.trophies);
-      save.player = settleAttacker(save.player, outcome);
+      const b = simulate(pending.target.defense, pending.tools, actions, pending.seed);
+      const outcome = outcomeOf(resultOf(b), pending.target.mode, pending.target, save.player);
+      save.player = settleAttacker(save.player, outcome, now());
       pending = null;
       write();
       return Promise.resolve({ player: save.player, outcome });

@@ -43,7 +43,7 @@ export function remoteBackend(url: string, storage: Storage): Backend {
     online: true,
     me: () => call('/me'),
     command: (command) => call('/command', command),
-    targets: () => call('/targets'),
+    targets: (mode) => call(`/targets?mode=${mode}`),
     startRaid: (targetId) => call('/raid/start', { targetId }),
     finishRaid: (raidId, actions) => call('/raid/finish', { raidId, actions }),
     defenses: () => call('/defenses'),

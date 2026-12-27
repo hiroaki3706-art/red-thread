@@ -55,4 +55,5 @@ npm run build:itch   # itch.io 配布用 ZIP 生成 (release/night-shift-os-itch
 `/fortress/` にあります(名前は仮で、商標は未調査)。自社のネットワークにセキュリティ対策を入れ、他の会社を端末のコマンドやボタンでハッキングします。パソコン推奨、スマホは横向き。
 
 - サーバー未設定なら CPU 戦（記録はブラウザ内）。全国ランキングと自動マッチングは `server/`（Cloudflare Workers + D1）を公開し、`VITE_FORTRESS_API` を設定すると有効になります。手順は [server/README.md](server/README.md)。
+- 通常戦は強化した守りと道具で戦う資産戦。ランク戦は道具Lv2・守り18ポイントで全員同じ条件(月ごとのシーズン)。
 - 戦闘は乱数なしで、サーバーが操作列から結果を計算し直します。共通の決まりは `src/fortress/game/`。絵は `src/fortress/ui/art.ts` の自作SVGです。

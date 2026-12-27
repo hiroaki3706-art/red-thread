@@ -1,8 +1,10 @@
 // 右側の操作パネルと、重ねて出す画面の中身。
 import { ACTIONS, ACTION_IDS, blocked, isOver, noiseOf, resultOf, type ActionId, type Battle } from '../game/battle';
+import { leakOf, profileOf, serviceOf, type Puzzle } from '../game/puzzle';
+import { divisionOf } from '../game/ranked';
 import { CONTROLS, CONTROL_IDS, HOSTS, TOOLS, TOOL_IDS, type HostId } from '../game/content';
 import { LEAGUES, leagueOf } from '../game/league';
-import { defenseCost, income, points, toolCost, type Outcome, type Player, type Target } from '../game/rules';
+import { defenseCost, points, toolCost, type Outcome, type Player, type Target } from '../game/rules';
 import type { DefenseRecord, Rank } from '../net/backend';
 import { badge, icon, logo, stars } from './art';
 import { CHOICES, type Settings } from './settings';
@@ -13,7 +15,7 @@ export const btn = (act: string, id: string | number, label: string, extra = '')
   `<button type="button" data-act="${act}" data-id="${id}" ${extra}>${label}</button>`;
 const primary = 'class="primary"';
 const off = (disabled: boolean, other = '') => (disabled ? 'disabled' : other);
-const back = () => btn('home', '', '← ダッシュボードへ');
+const back = () => btn('home', '', '← ホームへ');
 const leagueBadge = (trophies: number, size?: number) => {
   const league = leagueOf(trophies);
   return badge(league.color, LEAGUES.findIndex((l) => l.name === league.name), size);
@@ -26,21 +28,7 @@ export function topHtml(p: Player | null, online: boolean): string {
   const brand = `<b class="logo">${logo}${TITLE}</b>`;
   if (!p) return brand;
   return `${brand}<span class="chip">${online ? '● オンライン' : '○ オフライン(CPU戦)'}</span><span class="chip">${leagueBadge(p.trophies)}${esc(p.name)}</span>
-    <span class="chip">評価 <b>${p.trophies}</b></span><span class="chip">資金 <b>${p.coins}</b></span>${btn('settings', '', '設定')}${btn('help', '', '遊び方')}`;
-}
-
-export function homeHtml(p: Player, now: number): string {
-  const gain = income(p, now);
-  const league = leagueOf(p.trophies);
-  const next = LEAGUES.find((l) => l.min > p.trophies);
-  const strength = Math.round((points(p.defense) / 81) * 100);
-  return `<h2>監視ダッシュボード</h2>
-    <p class="row-line">${leagueBadge(p.trophies, 30)}<span>${league.name}リーグ${next ? `<br><small>${next.name}まであと ${next.min - p.trophies}</small>` : ''}</span></p>
-    <div class="meter good"><span>自社の防御力</span><b>${strength}%</b><i style="width:${strength}%"></i></div>
-    ${p.shieldUntil > now ? `<p class="note">攻撃を受けた直後のため、あと${Math.ceil((p.shieldUntil - now) / 3_600_000)}時間は他の人から狙われません。</p>` : ''}
-    ${btn('targets', '', '▶ ハッキングする(相手を探す)', 'class="primary big"')}
-    ${btn('defense', '', 'セキュリティを固める', 'class="big"')}
-    <div class="grid2">${btn('tools', '', '攻撃ツール')}${btn('logs', '', '監視ログ')}${btn('ranking', '', '全国ランキング')}${btn('collect', '', gain ? `収益 +${gain} を受取` : '収益はまだ 0', off(!gain))}</div>`;
+    <span class="chip">ランク <b>${divisionOf(p.rating).name} ${p.rating}</b></span><span class="chip">評価 <b>${p.trophies}</b></span><span class="chip">資金 <b>${p.coins}</b></span>${btn('home', '', 'ホーム')}${btn('help', '', '遊び方')}`;
 }
 
 export function defenseHtml(p: Player, selected: HostId | ''): string {
@@ -62,7 +50,7 @@ export function defenseHtml(p: Player, selected: HostId | ''): string {
     const lv = d.controls[id];
     return `<li><div><b>${c.name}</b> ${level(lv)}<br><small>${c.role}</small><br><small class="hl">${lv < 3 ? `次: ${c.levels[lv]}` : c.levels[2]}</small></div>${buy(`control:${id}`, lv)}</li>`;
   }).join('');
-  return `<h2>全体のセキュリティ対策</h2><p class="note">図の機器を選ぶと、パッチとパスワードを個別に強化できます。</p><ul class="list">${items}</ul>${back()}`;
+  return `<h2>全体のセキュリティ対策</h2><p class="note">通常戦で使う守りです。図の機器を選ぶと、パッチとパスワードを個別に強化できます。</p><ul class="list">${items}</ul>${back()}`;
 }
 
 export function toolsHtml(p: Player): string {
@@ -72,15 +60,22 @@ export function toolsHtml(p: Player): string {
     return `<li><div><b>${TOOLS[id].name}</b> ${level(lv)}<br><small>${TOOLS[id].role}</small></div>
       ${cost === null ? '<small>最大</small>' : btn('buy', `tool:${id}`, `強化 ${cost}`, off(p.coins < cost, primary))}</li>`;
   }).join('');
-  return `<h2>攻撃ツール</h2><p class="note">守りのLvより高いツールだけが通用します。</p><ul class="list">${items}</ul>${back()}`;
+  return `<p class="note">通常戦で使います。守りのLvより高いツールだけが通用します。</p><ul class="list">${items}</ul>${back()}`;
 }
 
 export function targetsHtml(targets: Target[]): string {
+  const ranked = targets[0]?.mode === 'ranked';
   const hardness = (t: Target) => ['低い', 'やや低い', '普通', '高い', '非常に高い'][Math.min(4, Math.floor(points(t.defense) / 10))];
-  const items = targets.map((t) => `<li>${leagueBadge(t.trophies, 30)}<div><b>${esc(t.name)}</b>${t.cpu ? ' <small class="tag">CPU</small>' : ''}<br>
-    <small>評価 ${t.trophies} / 防御 ${hardness(t)} / 報酬 最大 ${t.loot}</small></div>${btn('raid', t.id, '侵入', primary)}</li>`).join('');
-  return `<h2>侵入先を選ぶ</h2><p class="note">防御が高い相手ほど、得られる評価が大きくなります。</p><ul class="list">${items}</ul>
-    <div class="grid2">${btn('targets', '', '別の相手')}${back()}</div>`;
+  const items = targets.map((t) => `<li>${ranked ? '' : leagueBadge(t.trophies, 30)}<div><b>${esc(t.name)}</b>${t.cpu ? ' <small class="tag">CPU</small>' : ''}<br>
+    <small>${ranked ? `${divisionOf(t.rating).name} ${t.rating}` : `評価 ${t.trophies} / 防御 ${hardness(t)} / 報酬 最大 ${t.loot}`}</small></div>${btn('raid', t.id, '侵入', primary)}</li>`).join('');
+  return `<p class="note">${ranked ? '道具は全員Lv2。格上に勝つほどレートが大きく上がります。' : '防御が高い相手ほど、得られる評価が大きくなります。'}</p><ul class="list">${items}</ul>
+    <div class="grid2">${btn(ranked ? 'ranked-find' : 'targets', '', '別の相手')}${btn(ranked ? 'ranked' : 'home', '', '← 戻る')}</div>`;
+}
+
+/** 使うものを選ぶ画面。手がかりを読んで答える */
+export function choiceHtml(title: string, puzzle: Puzzle): string {
+  return dialog(`<h2>${title}</h2><div class="clues">${puzzle.clues.map((c) => `<p>${esc(c)}</p>`).join('')}</div><p>${puzzle.question}</p>
+    <div class="choices">${puzzle.options.map((o, i) => btn('choose', i, `<span>${i + 1}</span>${esc(o)}`)).join('')}</div>${btn('close', '', 'やめる')}`, 'wide');
 }
 
 export interface Deck {
@@ -89,13 +84,26 @@ export interface Deck {
   /** 端末に表示中で、次の操作を待たせる */
   typing: boolean;
   hints: boolean;
+  /** 練習中の指示。指示があるときは、その操作だけを目立たせる */
+  lesson: { text: string; type: ActionId; host: HostId; step: string } | null;
 }
 
 function hint(b: Battle): string {
-  if (!b.scanned.length) return '外から届くのは web / mail / vpn。まず機器を選んでポートスキャン';
+  if (!b.scanned.length) return '外から届くのは web / mail / vpn。まず機器を選んでポートスキャン。社員PCの公開情報も手がかりになります';
   if (!Object.values(b.access).some(Boolean)) return '脆弱性診断で弱点を調べるか、社員PCに偽メールを送ってみよう';
   if (!b.taken.length) return '権限昇格で管理者になり、認証情報を集めて奥の機器へ';
   return '追跡度が高くなる前に「切断して終了」すると星が増える';
+}
+
+/** その機器について、これまでに分かったこと */
+function intel(b: Battle, host: HostId): string {
+  const rows: string[] = [];
+  if (b.scanned.includes(host)) rows.push(`稼働: ${serviceOf(b.seed, host)}`, `漏えい例: ${leakOf(b.seed, host)}`);
+  if (b.osint) {
+    const p = profileOf(b.seed, host);
+    rows.push(`担当 ${p.name}: ペット ${p.pet} / 趣味 ${p.hobby} / 入社 ${p.joined} / 誕生日 ${p.birthday}`);
+  }
+  return rows.length ? `<div class="intel">${rows.map((r) => `<p>${esc(r)}</p>`).join('')}</div>` : '';
 }
 
 export function raidHtml(d: Deck): string {
@@ -103,22 +111,22 @@ export function raidHtml(d: Deck): string {
   const r = resultOf(b);
   const h = HOSTS[d.selected];
   const usable: ActionId[] = ACTION_IDS.filter((type) => {
-    if (type === 'phish') return d.selected === 'pc';
+    if (type === 'osint' || type === 'phish') return d.selected === 'pc';
     if (type === 'sqli') return d.selected === 'web';
     if (type === 'exfil') return d.selected === 'file' || d.selected === 'db';
     return true;
   });
   const buttons = usable.map((type) => {
     const reason = blocked(b, { type, host: d.selected });
-    if (reason && !['exfil', 'sqli', 'phish', 'scan'].includes(type)) return '';
+    if (reason && !['exfil', 'sqli', 'phish', 'scan', 'osint'].includes(type)) return '';
     const noise = type === 'clearlog' ? '追跡 −18' : `追跡 +${noiseOf(b, { type, host: d.selected })}`;
     // 失敗するかは診断するまで分からないので、診断前は基本の目安だけを出す
     const shown = b.diagnosed.includes(d.selected) || type === 'clearlog' ? noise : `追跡 +${ACTIONS[type].noise}〜`;
-    return btn('op', type, `<b>${ACTIONS[type].name}</b><small>${reason || `${ACTIONS[type].role} ・ ${shown}`}</small>`, `class="op ${type}" ${off(Boolean(reason) || d.typing || isOver(b))}`);
+    return btn('op', type, `<b>${ACTIONS[type].name}</b><small>${reason || `${ACTIONS[type].role} ・ ${shown}`}</small>`, `class="op ${type} ${d.lesson?.type === type && d.lesson.host === d.selected ? 'guide' : ''}" ${off(Boolean(reason) || d.typing || isOver(b))}`);
   }).join('');
   return `<div class="status">${stars(r.stars)}<span>奪取データ <b>${r.percent}%</b></span></div>${meter(b.trace, '追跡度(100で切断)')}
-    <h2 class="row-line">${icon(d.selected)}${h.name}</h2><p class="mono">${h.domain} / ${h.ip}</p>
-    ${d.hints ? `<p class="coach">${hint(b)}</p>` : ''}<div class="ops">${buttons || '<p class="note">この機器でできることはありません。</p>'}</div>
+    <h2 class="row-line">${icon(d.selected)}${h.name}</h2><p class="mono">${h.domain} / ${h.ip}</p>${intel(b, d.selected)}
+    ${d.lesson ? `<p class="coach lesson"><b>${d.lesson.step}</b> ${d.lesson.text}</p>` : d.hints ? `<p class="coach">${hint(b)}</p>` : ''}<div class="ops">${buttons || '<p class="note">この機器でできることはありません。</p>'}</div>
     ${btn('disconnect', '', b.count ? '切断して終了(戦果を確定)' : 'やめて戻る', 'class="danger"')}`;
 }
 
@@ -131,13 +139,13 @@ export function replayHtml(record: DefenseRecord, b: Battle, done: boolean): str
 export function logsHtml(list: DefenseRecord[], online: boolean): string {
   const items = list.map((d) => `<li><span class="dot ${d.outcome.result.stars ? 'bad' : 'ok'}"></span><div><b>${esc(d.attacker)}</b><br>
     <small>${new Date(d.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} / ${d.outcome.result.stars ? `突破(データ${d.outcome.result.percent}%・資金-${d.outcome.coins})` : '防御成功'} / 評価 ${d.outcome.trophies <= 0 ? '+' : ''}${-d.outcome.trophies}</small></div>${btn('replay', d.id, '再生')}</li>`).join('');
-  return `<h2>監視ログ</h2>${items ? `<ul class="list">${items}</ul>` : `<p class="note">まだ攻撃されていません。${online ? '他の人があなたを攻めると、ここに残ります。' : 'しばらくすると、CPUが攻めてきます。'}</p>`}${back()}`;
+  return `${items ? `<ul class="list">${items}</ul>` : `<p class="note">まだ攻撃されていません。${online ? '他の人があなたを攻めると、ここに残ります。' : 'しばらくすると、CPUが攻めてきます。'}</p>`}${back()}`;
 }
 
 export function rankingHtml(list: Rank[], online: boolean): string {
-  const rows = list.map((r) => `<li class="${r.me ? 'on' : ''}">${leagueBadge(r.trophies, 26)}<div><b>${r.place}位 ${esc(r.name)}</b></div><b>${r.trophies}</b></li>`).join('');
-  return `<h2>全国ランキング</h2>${!online ? '<p class="note">全国ランキングと対人マッチングは、サーバーの公開後に使えるようになります。今はCPUの相手と、この端末の記録で遊べます。</p>'
-    : rows ? `<ul class="list">${rows}</ul>` : '<p class="note">まだ順位がありません。攻撃して最初の1位になりましょう。</p>'}${back()}`;
+  const rows = list.map((r) => `<li class="${r.me ? 'on' : ''}"><div><b>${r.place}位 ${esc(r.name)}</b><br><small>${divisionOf(r.rating).name}</small></div><b>${r.rating}</b></li>`).join('');
+  return `<p class="note">今シーズンのランク戦の順位です。</p>${!online ? '<p class="note">全国ランキングと対人マッチングは、サーバーの公開後に使えるようになります。今はCPUの相手と、この端末の記録で遊べます。</p>'
+    : rows ? `<ul class="list">${rows}</ul>` : '<p class="note">まだ順位がありません。ランク戦で最初の1位になりましょう。</p>'}${back()}`;
 }
 
 const dialog = (body: string, cls = '') => `<div class="overlay"><div class="dialog ${cls}" role="dialog" aria-modal="true">${body}</div></div>`;
@@ -161,16 +169,18 @@ export function resultHtml(o: Outcome): string {
   const r = o.result;
   const tip = r.caught ? '追跡されました。失敗する操作は追跡が大きく進みます。先に脆弱性診断を。' : r.stars ? '' : 'まず社内の機器に入ることを目指しましょう。偽メールと認証情報の収集が近道です。';
   return dialog(`<h2>${r.stars ? '侵入成功' : '侵入失敗'}</h2><p>${stars(r.stars)}</p>
-    <p>奪取データ ${r.percent}% / 追跡度 ${r.trace}%</p><p>資金 +${o.coins} / 評価 ${o.trophies >= 0 ? '+' : ''}${o.trophies}</p>
-    ${tip ? `<p class="note">${tip}</p>` : ''}<div class="row">${btn('targets', '', '次の相手', primary)}${btn('home', '', 'ダッシュボードへ')}</div>`);
+    <p>奪取データ ${r.percent}% / 追跡度 ${r.trace}%</p><p>${o.mode === 'ranked' ? `レート ${o.rating >= 0 ? '+' : ''}${o.rating}` : `資金 +${o.coins} / 評価 ${o.trophies >= 0 ? '+' : ''}${o.trophies}`}</p>
+    ${tip ? `<p class="note">${tip}</p>` : ''}${o.mode === 'ranked' && r.stars && o.rating < 0 ? '<p class="note">星が少ないと、侵入できてもレートは下がります。星2以上を狙いましょう。</p>' : ''}<div class="row">${btn(o.mode === 'ranked' ? 'ranked-find' : 'targets', '', '次の相手', primary)}${btn('home', '', 'ホームへ')}</div>`);
 }
 
 export const retryHtml = () => dialog(`<h2>結果を送れませんでした</h2><p>通信が途切れたようです。電波の良い場所で、もう一度送ってください。</p>
-  <div class="row">${btn('resend', '', 'もう一度送る', primary)}${btn('home', '', 'ダッシュボードへ')}</div>`);
+  <div class="row">${btn('resend', '', 'もう一度送る', primary)}${btn('home', '', 'ホームへ')}</div>`);
 
 export const helpHtml = () => dialog(`<h2>${TITLE} へようこそ</h2>
   <ol><li><b>守る</b>: パッチ、パスワード、ファイアウォール、監視などで自社のネットワークを固めます。守りは自動で働きます。</li>
   <li><b>攻める</b>: 相手の機器をスキャンし、侵入、権限昇格、横移動をしてデータを持ち出します。監視に追跡され切る前に切断します。</li>
-  <li><b>星</b>: ①社内に侵入 ②重要データを半分以上奪う ③追跡度50%未満で達成。</li></ol>
+  <li><b>読み解く</b>: 脆弱性はバージョン、パスワードは漏えい例、偽メールは相手の事情から選びます。</li>
+  <li><b>星</b>: ①社内に侵入 ②重要データを半分以上奪う ③追跡度50%未満で達成。</li>
+  <li><b>ランク戦</b>: 道具と守りの予算が全員同じ。実力だけでレートが動きます。</li></ol>
   <p>操作はボタンでも、端末にコマンドを打っても行えます(<code>help</code> で一覧)。<br><b>パソコンでのプレイがおすすめです。</b>スマホは横向きにしてください。</p>
   <p class="note">すべて架空の会社へのゲーム内の攻撃です。実在の機器への攻撃は犯罪です。</p>${btn('close', '', 'はじめる', 'class="primary big"')}`);

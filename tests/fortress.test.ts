@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { act, blocked, createBattle, resultOf, simulate, succeeds, type Action } from '../src/fortress/game/battle';
 import { npcAttack, npcPlayer } from '../src/fortress/game/npc';
-import { apply, income, isActions, isCommand, newPlayer, outcomeOf, settleDefender } from '../src/fortress/game/rules';
+import { puzzleFor } from '../src/fortress/game/puzzle';
+import { RANKED_BUDGET, layoutPoints, ratingChange } from '../src/fortress/game/ranked';
+import { apply, income, isActions, isCommand, newPlayer, outcomeOf, refresh, settleDefender, targetOf } from '../src/fortress/game/rules';
 import { solve } from '../src/fortress/game/solver';
 import { localBackend } from '../src/fortress/net/local';
 
 const player = () => newPlayer('p', 'name', 0);
 const start = () => createBattle(player().defense, player().tools);
-const run = (actions: string) => actions.split(' ').map((a) => ({ type: a.split(':')[0], host: a.split(':')[1] }) as Action);
+/** "type:host" の並びを、正しい選択を付けた操作にする */
+const run = (actions: string) => actions.split(' ').map((a) => {
+  const [type, host] = a.split(':') as [Action['type'], Action['host']];
+  return { type, host, choice: puzzleFor(1, type, host, true)?.answer } as Action;
+});
 
 describe('hacking rules', () => {
   it('requires a scan and a path before attacking', () => {
@@ -16,6 +22,25 @@ describe('hacking rules', () => {
     expect(blocked(b, { type: 'scan', host: 'db' })).not.toBe('');
     expect(act(b, { type: 'scan', host: 'mail' }).error).toBe('');
     expect(blocked(b, { type: 'exploit', host: 'mail' })).toBe('');
+  });
+
+  it('rewards reading the clues: a wrong choice fails even against no defense', () => {
+    const b = start();
+    act(b, { type: 'scan', host: 'mail' });
+    const right = puzzleFor(1, 'exploit', 'mail', false)!.answer;
+    expect(act(b, { type: 'exploit', host: 'mail' }).error).not.toBe('');
+    act(b, { type: 'exploit', host: 'mail', choice: (right + 1) % 4 });
+    expect(b.access.mail).toBe(0);
+    act(b, { type: 'exploit', host: 'mail', choice: right });
+    expect(b.access.mail).toBe(1);
+  });
+
+  it('always has exactly one password pattern that matches the leak', () => {
+    for (let seed = 0; seed < 200; seed++) {
+      const p = puzzleFor(seed, 'crack', 'db', true)!;
+      expect(p.answer).toBeGreaterThanOrEqual(0);
+      expect(new Set(puzzleFor(seed, 'exploit', 'web', true)!.options).size).toBe(4);
+    }
   });
 
   it('moves from phishing to the database with stolen credentials', () => {
@@ -30,7 +55,7 @@ describe('hacking rules', () => {
     const b = start();
     act(b, { type: 'scan', host: 'web' });
     expect(succeeds(b, { type: 'exploit', host: 'web' })).toBe(false);
-    act(b, { type: 'exploit', host: 'web' });
+    act(b, { type: 'exploit', host: 'web', choice: puzzleFor(1, 'exploit', 'web', false)!.answer });
     expect(b.access.web).toBe(0);
     expect(b.trace).toBeGreaterThan(12);
   });
@@ -84,7 +109,7 @@ describe('economy and messages', () => {
 
   it('never takes more than a fifth of the defender coins', () => {
     const p = { ...player(), coins: 100, trophies: 50 };
-    const after = settleDefender(p, outcomeOf({ stars: 3, percent: 100, looted: 1, trace: 10, caught: false }, 5000, 0, 50), 0);
+    const after = settleDefender(p, outcomeOf({ stars: 3, percent: 100, looted: 1, trace: 10, caught: false }, 'casual', { loot: 5000, trophies: 50, rating: 1000 }, player()), 0);
     expect(after.coins).toBe(80);
     expect(after.shieldUntil).toBeGreaterThan(0);
   });
@@ -96,11 +121,42 @@ describe('economy and messages', () => {
   });
 });
 
+describe('ranked play', () => {
+  it('gives everyone the same budget and moves rating by skill alone', () => {
+    let p = player();
+    expect(layoutPoints(p.layout)).toBe(RANKED_BUDGET);
+    expect(apply(p, { type: 'layout', key: 'controls:ids', delta: 1 }, 0).error).not.toBe('');
+    p = apply(p, { type: 'layout', key: 'patch:web', delta: -1 }, 0).player;
+    expect(apply(p, { type: 'layout', key: 'controls:ids', delta: 1 }, 0).error).toBe('');
+    expect(targetOf(p, 'ranked').loot).toBe(0);
+    expect(ratingChange(3, 1000, 1400)).toBeGreaterThan(ratingChange(3, 1000, 1000));
+    expect(ratingChange(0, 1000, 1000)).toBeLessThan(0);
+  });
+
+  it('halves the gap each season and keeps old saves', () => {
+    const p = { ...player(), rating: 1400 };
+    expect(refresh(p, Date.UTC(2030, 0, 1)).rating).toBe(1200);
+    const old = { id: 'x', name: 'n', coins: 5, defense: p.defense, tools: p.tools, trophies: 3, collectedAt: 0, shieldUntil: 0 } as unknown as ReturnType<typeof player>;
+    expect(refresh(old, 0)).toMatchObject({ coins: 5, rating: 1000 });
+  });
+
+  it('pays daily missions and the tutorial only once', () => {
+    let p = apply(player(), { type: 'tutorial' }, 0).player;
+    expect(p.coins).toBe(800);
+    expect(apply(p, { type: 'tutorial' }, 0).error).not.toBe('');
+    expect(apply(p, { type: 'claim', mission: 'raid' }, 0).error).not.toBe('');
+    p = { ...p, daily: { ...p.daily, progress: { ...p.daily.progress, raid: 2 } } };
+    p = apply(p, { type: 'claim', mission: 'raid' }, 0).player;
+    expect(p.coins).toBe(950);
+    expect(apply(p, { type: 'claim', mission: 'raid' }, 0).error).not.toBe('');
+  });
+});
+
 describe('offline play', () => {
   it('keeps the save and settles a raid once', async () => {
     const store = new Map<string, string>();
     const backend = localBackend({ getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) }, () => 0);
-    const [target] = await backend.targets();
+    const [target] = await backend.targets('casual');
     const raid = await backend.startRaid(target.id);
     const { outcome } = await backend.finishRaid(raid.id, run('phish:pc'));
     expect(outcome.result.stars).toBeGreaterThanOrEqual(0);

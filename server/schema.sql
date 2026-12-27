@@ -3,6 +3,9 @@ CREATE TABLE IF NOT EXISTS players (
   id TEXT PRIMARY KEY,
   secret_hash TEXT NOT NULL,
   trophies INTEGER NOT NULL DEFAULT 0,
+  rating INTEGER NOT NULL DEFAULT 1000,
+  season TEXT NOT NULL DEFAULT '',
+  ranked INTEGER NOT NULL DEFAULT 0,
   shield_until INTEGER NOT NULL DEFAULT 0,
   raids INTEGER NOT NULL DEFAULT 0,
   version INTEGER NOT NULL DEFAULT 0,
@@ -10,6 +13,7 @@ CREATE TABLE IF NOT EXISTS players (
   offers TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS players_trophies ON players (trophies);
+CREATE INDEX IF NOT EXISTS players_rating ON players (season, rating);
 
 CREATE TABLE IF NOT EXISTS raids (
   id TEXT PRIMARY KEY,

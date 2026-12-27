@@ -38,3 +38,21 @@ export const logo = `<svg width="26" height="26" viewBox="0 0 32 32" aria-hidden
 export const star = (on: boolean) =>
   `<svg class="star ${on ? 'on' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 6.5 7 .8-5.2 4.8 1.4 7L12 17.6 5.8 21l1.4-7L2 9.3l7-.8z"/></svg>`;
 export const stars = (n: number) => `<span class="stars" aria-label="星${n}">${[0, 1, 2].map((i) => star(i < n)).join('')}</span>`;
+
+/** デスクトップのアイコン(24×24の線画) */
+const APPS = {
+  ranked: 'M12 2l3 5 6 .8-4.3 4.200 1 6L12 15.200 6.300 18l1-6L3 7.800 9 7zM8 21h8',
+  attack: 'M3 4h18v14H3zM7 9l3 3-3 3M12 15h5',
+  defense: 'M12 2l8 3v6c0 5-3.500 9-8 11-4.500-2-8-6-8-11V5zM8.500 12l2.500 2.500 4.500-5',
+  tools: 'M14 4a5 5 0 00-4.500 7L3 17.500 6.500 21l6.500-6.500a5 5 0 007-6l-3 3-3.500-1-1-3.500 3-3z',
+  missions: 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h3',
+  logs: 'M4 4h16v16H4zM4 9h16M8 13h2M12 13h5M8 17h2M12 17h5',
+  stats: 'M4 20V4M4 20h16M8 17v-5M12 17V7M16 17v-8',
+  codex: 'M4 5c3-2 6-1 8 1 2-2 5-3 8-1v14c-3-2-6-1-8 1-2-2-5-3-8-1zM12 6v14',
+  ranking: 'M8 4h8v6a4 4 0 01-8 0zM8 6H4c0 3 1.500 5 4 5M16 6h4c0 3-1.500 5-4 5M12 14v4M8 21h8',
+  tutorial: 'M2 9l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5M22 9v6',
+  settings: 'M12 8.500a3.500 3.500 0 100 7 3.500 3.500 0 000-7zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2',
+};
+export type AppId = keyof typeof APPS;
+export const appIcon = (id: AppId) =>
+  `<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${APPS[id]}"/></svg>`;

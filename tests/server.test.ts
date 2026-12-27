@@ -26,7 +26,7 @@ async function call(who: string, path: string, body?: unknown) {
   }), env);
   return { status: response.status, data: await response.json() as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
-const rush = [{ type: 'phish', host: 'pc' }];
+const rush = [{ type: 'phish', host: 'pc', choice: 0 }];
 
 describe('online server', () => {
   it('matches two people, records the defense and ranks the attacker', async () => {
@@ -42,8 +42,19 @@ describe('online server', () => {
     const log = (await call(user(1), '/defenses')).data;
     expect(log).toHaveLength(1);
     expect(log[0].outcome).toEqual(first.outcome);
-    const ranking = (await call(user(2), '/ranking')).data;
-    expect(ranking[0]).toMatchObject({ place: 1, me: true });
+  });
+
+  it('runs ranked matches with equal tools and ranks by rating', async () => {
+    await call(user(1), '/me');
+    const targets = (await call(user(2), '/targets?mode=ranked')).data;
+    const human = targets.find((t: { cpu: boolean }) => !t.cpu);
+    expect(human.loot).toBe(0);
+    const raid = (await call(user(2), '/raid/start', { targetId: human.id })).data;
+    expect(Object.values(raid.tools)).toEqual([2, 2, 2, 2, 2, 2]);
+    const done = (await call(user(2), '/raid/finish', { raidId: raid.id, actions: [] })).data;
+    expect(done.player.rating).toBeLessThan(1000);
+    expect((await call(user(1), '/me')).data.rating).toBeGreaterThan(1000);
+    expect((await call(user(2), '/ranking')).data).toEqual([expect.objectContaining({ place: 1, me: true })]);
   });
 
   it('counts an abandoned raid as a loss', async () => {

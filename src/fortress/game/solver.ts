@@ -1,5 +1,5 @@
 // CPUの攻撃役。守りを知っている前提で、追跡されにくい手順を探す。
-import { act, blocked, noiseOf, resultOf, succeeds, createBattle, type Action, type ActionId, type Battle, type Defense, type Tools } from './battle';
+import { act, blocked, noiseOf, puzzleOf, resultOf, succeeds, createBattle, type Action, type ActionId, type Battle, type Defense, type Tools } from './battle';
 import { HOST_IDS } from './content';
 
 /** スキャンは必要になった時に自動で足すので、候補には入れない */
@@ -12,8 +12,8 @@ const clone = (b: Battle): Battle => ({
 });
 
 /** 持ち出せる割合が最大で、追跡度が最小の手順 */
-export function solve(defense: Defense, tools: Tools, zerodays?: number): Action[] {
-  const start = createBattle(defense, tools);
+export function solve(defense: Defense, tools: Tools, zerodays?: number, seed = 1): Action[] {
+  const start = createBattle(defense, tools, seed);
   start.zerodays = zerodays ?? start.zerodays;
   const queue: { b: Battle; path: Action[] }[] = [{ b: start, path: [] }];
   const seen = new Set<string>();
@@ -39,7 +39,8 @@ export function solve(defense: Defense, tools: Tools, zerodays?: number): Action
           act(next, scan);
           added.push(scan);
         }
-        const move = { type, host };
+        const move: Action = { type, host };
+        move.choice = puzzleOf(next, move)?.answer;
         if (blocked(next, move) || !succeeds(next, move) || next.trace + noiseOf(next, move) >= 100) continue;
         act(next, move);
         queue.push({ b: next, path: [...path, ...added, move] });

@@ -1,4 +1,5 @@
 // ハッキングの進行。乱数は使わないので、サーバーが同じ操作列から同じ結果を出せる。
+import { leakOf, profileOf, puzzleFor, serviceOf, lureOf, type Puzzle } from './puzzle';
 import { CREDENTIALS, HOSTS, HOST_IDS, INTERNET_FACING, LINKS, type ControlId, type HostId, type RealHost, type ToolId } from './content';
 
 export interface Defense {
@@ -8,11 +9,12 @@ export interface Defense {
 }
 export type Tools = Record<ToolId, number>;
 
-export const ACTION_IDS = ['scan', 'vuln', 'exploit', 'crack', 'phish', 'sqli', 'privesc', 'creds', 'login', 'exfil', 'encrypt', 'clearlog', 'zeroday'] as const;
+export const ACTION_IDS = ['osint', 'scan', 'vuln', 'exploit', 'crack', 'phish', 'sqli', 'privesc', 'creds', 'login', 'exfil', 'encrypt', 'clearlog', 'zeroday'] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
-export interface Action { type: ActionId; host: HostId }
+export interface Action { type: ActionId; host: HostId; /** 読み解きで選んだ番号 */ choice?: number }
 
 export const ACTIONS: Record<ActionId, { name: string; role: string; noise: number }> = {
+  osint: { name: '公開情報を調べる', role: '社員のSNSなどから手がかりを集める。気づかれない', noise: 0 },
   scan: { name: 'ポートスキャン', role: '開いている入口を調べる。最初の一歩', noise: 3 },
   vuln: { name: '脆弱性診断', role: '守りの弱点を調べる。失敗を避けられる', noise: 5 },
   exploit: { name: '脆弱性を突く', role: '修正パッチの遅れを突いて侵入', noise: 9 },
@@ -49,12 +51,15 @@ export interface Battle {
   zerodays: number;
   wipes: number;
   count: number;
+  /** この対戦の問題を決める番号 */
+  seed: number;
+  osint: boolean;
 }
 
-export interface Line { kind: 'cmd' | 'ok' | 'fail' | 'info' | 'alert'; text: string }
+export interface Line { kind: 'cmd' | 'ok' | 'fail' | 'info' | 'alert' | 'soc'; text: string }
 
-export const createBattle = (defense: Defense, tools: Tools): Battle => ({
-  defense, tools, trace: 0,
+export const createBattle = (defense: Defense, tools: Tools, seed = 1): Battle => ({
+  defense, tools, seed, osint: false, trace: 0,
   access: Object.fromEntries(HOST_IDS.map((h) => [h, 0])) as Record<HostId, number>,
   scanned: [], diagnosed: [], creds: [], taken: [], encrypted: [],
   zerodays: tools.exploit >= 3 ? 2 : 1, wipes: 2, count: 0,
@@ -82,6 +87,7 @@ export function blocked(b: Battle, { type, host }: Action): string {
   if (isOver(b)) return b.trace >= LIMIT ? '接続を切られました。' : 'これ以上は操作できません。';
   if (!exists(b.defense, host)) return 'その機器は見つかりません。';
   const access = b.access[host];
+  if (type === 'osint') return host !== 'pc' ? '公開情報の調査は社員PCを選んで行います。' : b.osint ? '調査済みです。' : '';
   if (type === 'phish') return host !== 'pc' ? '偽メールの宛先は社員PCです。' : access ? 'すでに侵入しています。' : '';
   if (type === 'clearlog') return !access ? '侵入した機器でだけ消せます。' : !b.wipes ? 'もう消せるログがありません。' : '';
   if (!reachable(b, host)) return 'まだ届きません。手前の機器を乗っ取ってください。';
@@ -102,8 +108,15 @@ export function blocked(b: Battle, { type, host }: Action): string {
   }
 }
 
-/** 守りに止められずに成功するか(blocked を通った操作が対象) */
-export function succeeds(b: Battle, { type, host }: Action): boolean {
+export const puzzleOf = (b: Battle, { type, host }: Action): Puzzle | null => puzzleFor(b.seed, type, host, b.osint);
+
+export const succeeds = (b: Battle, action: Action): boolean => {
+  const puzzle = puzzleOf(b, action);
+  return (!puzzle || puzzle.answer === action.choice) && passes(b, action);
+};
+
+/** 守りに止められないか(選択の正しさは別。画面の見積もりにも使う) */
+export function passes(b: Battle, { type, host }: Action): boolean {
   const d = b.defense;
   switch (type) {
     case 'exploit': return b.tools.exploit > patchOf(d, host);
@@ -116,11 +129,11 @@ export function succeeds(b: Battle, { type, host }: Action): boolean {
   }
 }
 
-export function noiseOf(b: Battle, action: Action): number {
+export function noiseOf(b: Battle, action: Action, ok = passes(b, action)): number {
   const { ids, edr, dlp } = b.defense.controls;
   const watch = action.type === 'exfil' ? 1 + 0.25 * ids + 0.35 * dlp : 1 + 0.25 * (NETWORK.includes(action.type) ? ids : edr);
   const hide = 1 - 0.15 * (b.tools.stealth - 1);
-  return Math.round(ACTIONS[action.type].noise * watch * hide * (succeeds(b, action) ? 1 : 1.6));
+  return Math.round(ACTIONS[action.type].noise * watch * hide * (ok ? 1 : 1.6));
 }
 
 export const commandText = ({ type, host }: Action) => `${type} ${host}`;
@@ -130,19 +143,34 @@ export function act(b: Battle, action: Action): { error: string; lines: Line[] }
   const error = blocked(b, action);
   if (error) return { error, lines: [] };
   const { type, host } = action;
+  const puzzle = puzzleOf(b, action);
+  if (puzzle && (action.choice === undefined || !puzzle.options[action.choice])) return { error: '使うものを選んでください。', lines: [] };
   const h = HOSTS[host];
   const d = b.defense;
   const ok = succeeds(b, action);
-  const noise = noiseOf(b, action);
+  const noise = noiseOf(b, action, ok);
+  const wrong = Boolean(puzzle) && puzzle?.answer !== action.choice;
   const lines: Line[] = [{ kind: 'cmd', text: `$ ${commandText(action)}` }];
   const say = (text: string, kind: Line['kind'] = 'info') => lines.push({ kind, text });
   b.count++;
   switch (type) {
+    case 'osint': {
+      b.osint = true;
+      const who = profileOf(b.seed, 'pc');
+      const target = lureOf(b.seed);
+      say('[*] 公開プロフィール、求人情報、SNSを照合中 ...');
+      say(`[+] ${target.dept} ${who.name}さん: ${target.event}`, 'ok');
+      say('[+] 各機器の担当者のプロフィールを取得しました', 'ok');
+      break;
+    }
     case 'scan':
       b.scanned.push(host);
-      say(`Scanning ${h.domain} (${h.ip}) ...`);
-      h.ports.forEach((p) => say(`${p.split('/')[0]}/tcp  open  ${p.split('/')[1]}`, 'ok'));
-      say(`OS推定: ${h.os}`);
+      say(`Starting scan of ${h.domain} (${h.ip}) at ${clock(b)}`);
+      say('PORT      STATE  SERVICE');
+      h.ports.forEach((p) => say(`${`${p.split('/')[0]}/tcp`.padEnd(10)}open   ${p.split('/')[1]}`, 'ok'));
+      say(`バージョン: ${serviceOf(b.seed, host)} / OS推定: ${h.os}`);
+      say(`漏えい情報の照合: 担当者の古いパスワード「${leakOf(b.seed, host)}」を確認`);
+      say(`Done: 1 host up, ${h.ports.length} ports open`);
       break;
     case 'vuln':
       b.diagnosed.push(host);
@@ -153,20 +181,22 @@ export function act(b: Battle, action: Action): { error: string; lines: Line[] }
       break;
     case 'exploit':
     case 'crack':
-      say(type === 'exploit' ? `[*] ${h.domain} の既知の脆弱性を検証中 ...` : `[*] ${h.domain} のパスワードを解析中 ...`);
+      say(type === 'exploit' ? `[*] モジュール ${puzzle?.options[action.choice ?? 0].split(' | ')[0]} を ${h.ip} に実行中 ...` : `[*] 辞書「${puzzle?.options[action.choice ?? 0]}」で ${h.domain} を解析中 ...`);
+      say('[####################] 100%');
       if (ok) {
         b.access[host] = 1;
         say(`[+] シェルを取得しました (user@${h.domain})`, 'ok');
-      } else if (type === 'exploit') say('[-] 失敗: 修正パッチが適用されています', 'fail');
+      } else if (wrong) say(type === 'exploit' ? '[-] 失敗: このバージョンは影響を受けません' : '[-] 失敗: 辞書に一致するパスワードがありません', 'fail');
+      else if (type === 'exploit') say('[-] 失敗: 修正パッチが適用されています', 'fail');
       else say(mfaOn(d, host) ? '[-] 失敗: 多要素認証を要求されました' : d.controls.firewall >= 1 && (host === 'web' || host === 'mail') ? '[-] 失敗: ファイアウォールがSSHを遮断しています' : '[-] 失敗: パスワードが強すぎます', 'fail');
       break;
     case 'phish':
-      say('件名「【至急】経費精算システムの再ログインのお願い」を送信 ...');
+      say(`To: ${profileOf(b.seed, 'pc').name}@corp.example  件名「${puzzle?.options[action.choice ?? 0]}」を送信 ...`);
       if (ok) {
         b.access.pc = 1;
         if (!b.scanned.includes('pc')) b.scanned.push('pc');
         say('[+] 社員が添付ファイルを開きました。社員PCに接続', 'ok');
-      } else say('[-] 失敗: メール対策に隔離され、情報システム部に通報されました', 'fail');
+      } else say(wrong ? '[-] 失敗: 心当たりがないと怪しまれ、通報されました' : '[-] 失敗: メール対策に隔離され、情報システム部に通報されました', 'fail');
       break;
     case 'sqli':
       say("POST /login  id=' OR 1=1 --");
@@ -218,9 +248,21 @@ export function act(b: Battle, action: Action): { error: string; lines: Line[] }
     say('!! これはおとりサーバーだった。監視チームが気づいた', 'alert');
   }
   b.trace = Math.min(LIMIT, b.trace + noise);
+  const watching = NETWORK.includes(type) ? d.controls.ids : d.controls.edr;
+  if (watching && noise >= 6) say(`[傍受した監視アラート] ${clock(b)} ${ALERTS[type] ?? '不審な操作'} (重要度${noise >= 18 ? '高' : '中'}) 送信元 198.51.100.23 → ${h.ip}`, 'soc');
   if (b.trace >= LIMIT) say('!! 追跡されました。接続が遮断されます', 'alert');
   return { error: '', lines };
 }
+
+/** 端末に出す時刻。深夜2時13分から、操作のたびに進む(乱数を使わない) */
+const clock = (b: Battle) => {
+  const s = 2 * 3600 + 13 * 60 + b.count * 37;
+  return [s / 3600, (s / 60) % 60, s % 60].map((n) => String(Math.floor(n)).padStart(2, '0')).join(':');
+};
+const ALERTS: Partial<Record<ActionId, string>> = {
+  scan: 'ポートスキャンを検知', vuln: '脆弱性を探る通信', exploit: '攻撃コードに似た通信', crack: 'ログイン失敗が多発', phish: '不審なメールを受信',
+  sqli: 'WebへのSQL文の混入', privesc: '権限の異常な昇格', creds: '認証情報への大量アクセス', exfil: '外部への大量送信', encrypt: 'ファイルの一斉書き換え',
+};
 
 export interface Result { stars: number; percent: number; looted: number; trace: number; caught: boolean }
 
@@ -239,8 +281,8 @@ export function resultOf(b: Battle): Result {
   };
 }
 
-export function simulate(defense: Defense, tools: Tools, actions: Action[]): Battle {
-  const b = createBattle(defense, tools);
+export function simulate(defense: Defense, tools: Tools, actions: Action[], seed = 1): Battle {
+  const b = createBattle(defense, tools, seed);
   for (const a of actions) act(b, a);
   return b;
 }
