@@ -4,6 +4,7 @@ import type { Settings } from './settings';
 const GAIN: Record<Settings['volume'], number> = { off: 0, low: 0.02, mid: 0.05, high: 0.11 };
 const PATTERNS = {
   key: [[1400, 0.025]],
+  chat: [[1180, 0.07], [1570, 0.11]],
   heart: [[120, 0.1], [90, 0.14]],
   ok: [[660, 0.08], [990, 0.12]],
   fail: [[180, 0.14], [130, 0.2]],

@@ -10,6 +10,7 @@ import { unlockLevel, unlocked, type UnlockId } from '../game/progress';
 import { conditionOf } from '../game/world';
 import * as defend from './defend';
 import * as operation from './operation';
+import * as field from './field';
 import { advance, haulOf, ruleOf, STAGES } from '../game/operation';
 import { emptyDefense, income, newPlayer, type Command, type Mode, type Outcome, type Player, type Target } from '../game/rules';
 import type { Backend, DefenseRecord, Raid, Rank } from '../net/backend';
@@ -32,16 +33,17 @@ interface Replay { battle: Battle; record: DefenseRecord; next: number; selected
 type Screen =
   | { name: 'title' } | { name: 'home' } | { name: 'defense'; selected: HostId | '' } | { name: 'tools' } | { name: 'targets'; list: Target[] }
   | { name: 'ranked'; editing: boolean } | { name: 'story' } | { name: 'missions' } | { name: 'stats' } | { name: 'codex' } | { name: 'incident'; watch: Watch }
-  | { name: 'raid'; fight: Fight } | { name: 'replay'; replay: Replay } | { name: 'logs'; list: DefenseRecord[] } | { name: 'ranking'; list: Rank[] } | { name: 'challenge'; list: Rank[] } | { name: 'operation'; run: operation.Run | null };
+  | { name: 'raid'; fight: Fight } | { name: 'replay'; replay: Replay } | { name: 'logs'; list: DefenseRecord[] } | { name: 'ranking'; list: Rank[] } | { name: 'challenge'; list: Rank[] } | { name: 'operation'; run: operation.Run | null }
+  | { name: 'field'; field: field.Field | null };
 
 const WINDOWS: Record<Screen['name'], string> = {
   title: '', home: '受信トレイ', story: 'ストーリー', defense: 'セキュリティ管理', tools: '攻撃ツール', targets: '侵入先の一覧', ranked: 'ランク戦', missions: '依頼',
-  stats: '戦績', codex: '図鑑', incident: '緊急対応', raid: '侵入コンソール', replay: '監視ログの再生', logs: '監視ログ', ranking: '全国ランキング', challenge: '今週の標的', operation: '連続潜入',
+  stats: '戦績', codex: '図鑑', incident: '緊急対応', raid: '侵入コンソール', replay: '監視ログの再生', logs: '監視ログ', ranking: '全国ランキング', challenge: '今週の標的', operation: '連続潜入', field: '潜入調査',
 };
 
 export function startApp(root: HTMLElement, backend: Backend): void {
   root.innerHTML = `<header id="top"></header><main><section id="left"><div id="stage"></div>
-      <div id="console"><div class="bar">operator@ops: ~/session</div><div id="log" aria-live="polite"></div><form id="prompt"><span>$</span><input id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="コマンド入力" placeholder="scan web / help"></form></div></section>
+      <div id="console"><div class="bar">operator@ops: ~/session</div><div id="log" aria-live="polite"></div><form id="prompt"><span id="ps">$</span><input id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="コマンド入力" placeholder="scan web / help"></form><div id="chips"></div></div></section>
       <aside><div class="bar" id="window"></div><div id="panel"></div></aside></main>
     <footer><span id="net"></span><span id="clock"></span></footer>
     <div id="title"></div><div id="modal"></div><div id="toast" role="alert"></div>
@@ -59,6 +61,9 @@ export function startApp(root: HTMLElement, backend: Backend): void {
   /** 選択画面で答えを待っている操作 */
   let asking: Action | null = null;
   let lastShare = '';
+  /** 打った行の履歴(↑↓で呼び出す) */
+  const history: string[] = [];
+  let historyAt = 0;
   applySettings(settings);
   const watching = watchController({
     backend,
@@ -120,6 +125,7 @@ export function startApp(root: HTMLElement, backend: Backend): void {
       case 'ranking': return ui.rankingHtml(s.list, backend.online);
       case 'challenge': return challengeHtml(p, s.list, backend.online);
       case 'operation': return operation.hubHtml(p, s.run);
+      case 'field': return s.field ? field.panelHtml(s.field) : field.menuHtml(field.load());
       case 'replay': return ui.replayHtml(s.replay.record, s.replay.battle, s.replay.next >= s.replay.record.actions.length && !queue.length);
       case 'raid': {
         const f = s.fight;
@@ -138,6 +144,10 @@ export function startApp(root: HTMLElement, backend: Backend): void {
   /** 追跡がどれだけ迫っているか(0:平常 1:警戒 2:危険) */
   function danger(): number {
     const battle = screen.name === 'raid' && !screen.fight.finished ? screen.fight.battle : screen.name === 'incident' && screen.watch.incident && !screen.watch.incident.over ? screen.watch.incident.battle : null;
+    if (screen.name === 'field') {
+      const s = screen.field?.session;
+      return !s || s.result ? 0 : s.alert >= 70 ? 2 : s.alert >= 40 ? 1 : 0;
+    }
     return !battle ? 0 : battle.trace >= 75 ? 2 : battle.trace >= 50 ? 1 : 0;
   }
 
@@ -172,7 +182,12 @@ export function startApp(root: HTMLElement, backend: Backend): void {
     const fight = s.name === 'raid' ? s.fight : s.name === 'replay' ? s.replay : null;
     const layout = s.name === 'ranked' && s.editing;
     const watch = s.name === 'incident' ? s.watch.incident : null;
-    if (watch) {
+    const op = s.name === 'field' ? s.field : null;
+    if (op) {
+      el('stage').innerHTML = field.boardHtml(op);
+      const chatBox = el('stage').querySelector('.field-chat')!;
+      chatBox.scrollTop = chatBox.scrollHeight;
+    } else if (watch) {
       // 守る側に見えるのは、分かった分だけ
       const seen = { ...watch.battle, access: Object.fromEntries(HOST_IDS.map((h) => [h, watch.known[h] ?? 0])) as Record<HostId, number>, scanned: [], taken: [], encrypted: [] };
       el('stage').innerHTML = mapSvg({ mode: 'raid', defense: watch.battle.defense, battle: seen, selected: s.name === 'incident' ? s.watch.selected : '', active: '', attacking: false, target: watch.over ? '' : watch.last?.host ?? '' });
@@ -193,8 +208,11 @@ export function startApp(root: HTMLElement, backend: Backend): void {
       el('stage').innerHTML = s.name === 'operation' ? operation.boardHtml(player, s.run) : home.dashboardHtml(player);
       el('stage').querySelector('.dash')!.scrollTop = at;
     }
-    el('prompt').hidden = s.name !== 'raid' && !watch;
-    input.placeholder = watch ? 'inspect pc / isolate db / help' : 'scan web / help';
+    el('prompt').hidden = s.name !== 'raid' && !watch && !op;
+    input.placeholder = watch ? 'inspect pc / isolate db / help' : op ? (op.session.auth ? '' : 'curl /staff / help') : 'scan web / help';
+    input.type = op?.session.auth ? 'password' : 'text';
+    el('ps').textContent = op ? field.prompt(op) : '$';
+    el('chips').innerHTML = op && !queue.length && !op.session.result ? field.chipsHtml(op) : '';
   }
 
   function show(next: Screen): void {
@@ -474,6 +492,35 @@ export function startApp(root: HTMLElement, backend: Backend): void {
     });
   }
 
+  function openField(op: field.Field, resumed: boolean): void {
+    modal('');
+    show({ name: 'field', field: op });
+    if (resumed) op.session.screen.forEach(write);
+    write({ kind: 'info', text: resumed ? '調査を再開した。前に読んだ資料は「手帳」にあります。' : `依頼を受けた。対象は ${op.session.case.company}。公開サイトは curl / で読める。help で命令の一覧。` });
+    render();
+    if (window.matchMedia('(pointer: fine)').matches) input.focus();
+  }
+
+  function investigate(text: string): void {
+    if (screen.name !== 'field' || !screen.field || !text.trim()) return;
+    const op = screen.field;
+    if (text.trim() === 'clear') { el('log').innerHTML = ''; return; }
+    if (!op.session.auth) history.push(text);
+    historyAt = history.length;
+    const chats = op.session.chat.length;
+    const lines = field.submit(op, text);
+    if (op.session.chat.length > chats) sound('chat');
+    el('chips').innerHTML = '';
+    print(lines, () => {
+      render();
+      if (!op.session.result) return;
+      sound(op.session.result === 'win' ? 'win' : 'fail');
+      lastShare = field.shareText(op);
+      modal(field.resultHtml(op));
+    });
+    render();
+  }
+
   /** 端末に打たれた文字を、操作に直す */
   function typed(text: string): void {
     const [verb = '', target = '', number = ''] = text.trim().toLowerCase().split(/\s+/);
@@ -658,6 +705,19 @@ export function startApp(root: HTMLElement, backend: Backend): void {
         playNext(replay);
         return;
       }
+      case 'field': modal(''); show({ name: 'field', field: null }); break;
+      case 'field-daily': openField(field.start('daily'), false); return;
+      case 'field-random': openField(field.start('random'), false); return;
+      case 'field-resume': {
+        const saved = field.load();
+        if (saved) openField(saved, true);
+        return;
+      }
+      case 'field-type': if (!queue.length) investigate(id); return;
+      case 'field-doc': if (s.name === 'field' && s.field) modal(field.docHtml(s.field, Number(id))); return;
+      case 'field-hint': if (s.name === 'field' && s.field) write({ kind: 'ok', text: `先輩: ${field.hint(s.field)}` }); return;
+      case 'field-quit': modal(ui.confirmHtml('この依頼を断りますか？', '途中の調査は消えます。', 'field-quit-now', '断る')); return;
+      case 'field-quit-now': modal(''); field.discard(); show({ name: 'field', field: null }); break;
       case 'challenge': openChallenge(); return;
       case 'operation': openOperation(); return;
       case 'op-start': beginOperation(); return;
@@ -683,12 +743,31 @@ export function startApp(root: HTMLElement, backend: Backend): void {
     if (queue.length) return;
     const text = input.value;
     input.value = '';
+    if (screen.name === 'field') return investigate(text);
     typed(text);
+  });
+
+  input.addEventListener('keydown', (event) => {
+    if (screen.name !== 'field' || !screen.field || screen.field.session.auth || event.isComposing) return;
+    if (event.key === 'Tab' && input.value) {
+      event.preventDefault();
+      input.value = field.complete(screen.field, input.value);
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      historyAt = Math.max(0, Math.min(history.length, historyAt + (event.key === 'ArrowUp' ? -1 : 1)));
+      input.value = history[historyAt] ?? '';
+    }
+  });
+
+  root.addEventListener('input', (event) => {
+    if (screen.name !== 'field' || !screen.field || (event.target as Element).id !== 'memo') return;
+    screen.field.memo = (event.target as HTMLTextAreaElement).value;
+    if (!field.save(screen.field)) toast('メモを保存できませんでした。ブラウザの保存容量を確認してください。');
   });
 
   // 数字キーで機器や選択肢を選び、Enter か Space で図の機器を押せるようにする
   window.addEventListener('keydown', (event) => {
-    if (event.target instanceof HTMLInputElement) return;
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
     if (asking) {
       el('modal').querySelectorAll<HTMLButtonElement>('.choices button')[Number(event.key) - 1]?.click();
       return;

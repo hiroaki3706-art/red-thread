@@ -321,3 +321,32 @@ body[data-danger="2"] main::after { box-shadow: inset 0 0 120px #ff5c6caa; anima
 @keyframes shake { 20% { transform: translateX(-8px); } 40% { transform: translateX(7px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(3px); } }
 @media (orientation: portrait) { .route { grid-template-columns: 1fr; } }
 .breach .score { color: var(--bad); }
+
+/* 潜入調査 */
+.field-card { border-color: var(--accent); }
+.field-card em { font: 700 .7rem var(--mono); color: var(--warn); margin-left: 6px; }
+body[data-screen="field"] #stage { flex: 0 0 auto; }
+body[data-screen="field"] #console { display: flex; flex: 1; height: auto; min-height: 220px; }
+#ps { white-space: nowrap; }
+#chips { display: flex; gap: 4px; overflow-x: auto; padding: 0 12px 6px; flex: none; }
+#chips:empty { display: none; }
+#chips button { flex: none; min-height: 28px; padding: 1px 8px; font: .8rem var(--mono); }
+.field-board { display: flex; flex-direction: column; gap: 8px; max-width: 880px; margin: 0 auto; }
+.field-status { display: flex; gap: 16px; align-items: center; font-family: var(--mono); white-space: nowrap; }
+.field-status b { color: var(--accent); }
+.field-status .meter { flex: 1; margin: 0; }
+.field-net { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; list-style: none; margin: 0; padding: 0; text-align: center; }
+.field-net li { position: relative; display: flex; flex-direction: column; padding: 8px 4px; border: 1px solid var(--line); border-radius: 8px; background: #0b1118; }
+.field-net li + li::before { content: ""; position: absolute; right: 100%; top: 50%; width: 18px; border-top: 2px dashed var(--line); }
+.field-net li.via { border-color: var(--accent-dim); }
+.field-net li.via + li::before, .field-net li.on::before { border-color: var(--accent); }
+.field-net li.on { border-color: var(--accent); box-shadow: 0 0 14px #3ddc8444; }
+.field-net li.unknown { border-style: dashed; opacity: .55; }
+.field-chat { height: 5.2em; overflow: auto; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: .85rem; background: #0b1118; }
+.field-chat p { margin: 2px 0; color: var(--warn); }
+.field-chat p.quiet { color: var(--muted); }
+.field-docs { display: flex; flex-wrap: wrap; gap: 4px; }
+.field-docs button { min-height: 28px; padding: 1px 8px; font-size: .8rem; }
+#memo { width: 100%; resize: vertical; font: .85rem var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.ransom.doc { color: var(--text); border-color: var(--line); max-height: 50vh; overflow: auto; }
+@media (max-height: 520px) { .field-chat { height: 2.8em; } .field-net li { padding: 2px; } .field-board { gap: 4px; } body[data-screen="field"] #console { min-height: 140px; } }
