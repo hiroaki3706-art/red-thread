@@ -21,6 +21,8 @@ export interface GameState {
   safeModeUsed: boolean;
   bossSpawned: boolean;
   messagesShown: number;
+  eventsFired: number;
+  blackout: number;
   combo: number;
   comboTimer: number;
   maxCombo: number;
@@ -42,7 +44,7 @@ export const meta = loadMeta();
 export const game: GameState = {
   mode: 'campaign', night: 1, upgrades: [], score: 0, watcherKills: 0, watcherSeen: 0, dailyKey: '',
   maxRam: 100, ram: 100, cpu: 70, elapsed: 0, spawnTimer: 1, bossTimer: 0, heartTimer: 0, firewallTimer: 0,
-  safeModeUsed: false, bossSpawned: false, messagesShown: 0, combo: 0, comboTimer: 0, maxCombo: 0,
+  safeModeUsed: false, bossSpawned: false, messagesShown: 0, eventsFired: 0, blackout: 0, combo: 0, comboTimer: 0, maxCombo: 0,
   mistakes: 0, shredded: 0, targeting: null, hazard: null, warned: null, cooldowns: emptyCooldowns(), windows: [], random: Math.random,
 };
 

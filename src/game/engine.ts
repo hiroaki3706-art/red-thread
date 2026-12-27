@@ -2,10 +2,10 @@ import { sfx } from '../audio';
 import { LEECH_LINES, MIMIC_TEXTS, POPUP_TEXTS, TOOLS, TOOL_IDS } from '../data';
 import { t, tr } from '../i18n';
 import {
-  COMBO_WINDOW_SEC, comboScore, crossedOverdrive, hazardAt, overlaps, stepFlight,
+  COMBO_WINDOW_SEC, comboScore, crossedOverdrive, ENDLESS_EVENT_SEC, endlessEvent, hazardAt, overlaps, stepFlight, withinBlast,
 } from '../logic/rules';
 import { markHintSeen, saveMeta } from '../storage';
-import type { AnomalyKind, AnomalyWin, Text, ToolId } from '../types';
+import type { AnomalyKind, AnomalyWin, NightEvent, Text, ToolId } from '../types';
 import * as desk from '../ui/desktop';
 import * as fx from '../ui/fx';
 import { currentNight, emptyCooldowns, game, has, meta } from './state';
@@ -17,6 +17,15 @@ const HARD_WINDOW_CAP = 16;
 const LONG_COMBO_SEC = 5;
 const WATCHER_LEAVES_AFTER_SEC = 7;
 const BOSS_HP = 8;
+const BOMB_FUSE_SEC = 8;
+const BOMB_DAMAGE = 18;
+const UPDATE_FUSE_SEC = 8;
+const UPDATE_HP = 6;
+const BLACKOUT_SEC = 8;
+const STORM_SIZE = 6;
+const EVENT_LULL_SEC = 5;
+/** 事件がある分、全体の減りは抑える */
+const DRAIN_SCALE = 0.72;
 const CAUSE_SCORE: Record<Cause, number> = { close: 60, tool: 80, trash: 120, bowling: 150, dunk: 250 };
 /** 手で掴んで倒すほどコンボが伸びる。×ボタンでは伸びない */
 const CAUSE_COMBO: Record<Cause, number> = { close: 0, tool: 1, trash: 1, bowling: 1, dunk: 2 };
@@ -43,7 +52,7 @@ export function resetNight(): void {
   game.maxRam = has('backup_ram') ? 120 : 100;
   Object.assign(game, {
     ram: game.maxRam, cpu: 70, elapsed: 0, spawnTimer: 1, bossTimer: 0, heartTimer: 0, firewallTimer: 0,
-    safeModeUsed: false, bossSpawned: false, messagesShown: 0, combo: 0, comboTimer: 0, maxCombo: 0,
+    safeModeUsed: false, bossSpawned: false, messagesShown: 0, eventsFired: 0, blackout: 0, combo: 0, comboTimer: 0, maxCombo: 0,
     mistakes: 0, shredded: 0, targeting: null, hazard: null, warned: null, cooldowns: emptyCooldowns(), windows: [],
   });
   draggingId = null;
@@ -82,6 +91,18 @@ function template(kind: AnomalyKind): Template {
         title: ['CAM_04_WATCHER', 'CAM_04_WATCHER'],
         body: ['こちらを見ている…', 'It is looking at you...'],
       };
+    case 'bomb':
+      return {
+        w: 200, h: 122, hp: 1, drain: 0,
+        title: ['💣 LOGIC_BOMB.exe', '💣 LOGIC_BOMB.exe'],
+        body: ['群れに投げ込め！放置すると爆発', 'Fling it into a crowd!'],
+      };
+    case 'update':
+      return {
+        w: 260, h: 132, hp: UPDATE_HP, drain: 1,
+        title: ['⚠ 強制アップデート', '⚠ Forced update'],
+        body: ['×を連打して中断しろ！掴めない', 'Mash the X to cancel! It cannot be grabbed'],
+      };
     case 'boss':
       return {
         w: 300, h: 175, hp: BOSS_HP, drain: 3.6,
@@ -91,12 +112,12 @@ function template(kind: AnomalyKind): Template {
   }
 }
 
-export function spawn(forced?: AnomalyKind): void {
+export function spawn(forced?: AnomalyKind, at?: { x: number; y: number }): AnomalyWin | undefined {
   const night = currentNight();
   // 狭い画面は指で塞がるぶん1体減らす。本日のシフトは全員同じ条件にする
   const narrow = desk.bounds().w < 600 && game.mode !== 'daily';
   const limit = forced ? HARD_WINDOW_CAP : night.maxConcurrent - (narrow ? 1 : 0);
-  if (game.windows.length >= limit) return;
+  if (game.windows.length >= limit) return undefined;
 
   let kind = forced ?? pick(night.pool, game.random);
   // 視線は同時に1体まで。放置して帰るのを待っても勝てるようにする
@@ -126,14 +147,77 @@ export function spawn(forced?: AnomalyKind): void {
     revealed: false,
     zIndex: ++topZ,
     age: 0,
+    fuse: kind === 'bomb' ? BOMB_FUSE_SEC : kind === 'update' ? UPDATE_FUSE_SEC : 0,
     flying: false,
     hitIds: [],
   };
 
+  if (at) {
+    win.x = Math.max(0, Math.min(deskW - w, at.x));
+    win.y = Math.max(0, Math.min(deskH - h, at.y));
+  }
   if (kind === 'watcher') game.watcherSeen++;
   game.windows.push(win);
   desk.addWindow(win);
   sfx.spawn();
+  return win;
+}
+
+/** 爆風で周りを巻き込む。放置して爆発させた場合は自分が痛い */
+function explode(win: AnomalyWin, weaponized: boolean): void {
+  removeWindow(win);
+  fx.burst(win.x + win.w / 2, win.y + win.h / 2, 'pop');
+  fx.blast(win.x + win.w / 2, win.y + win.h / 2);
+  fx.shake();
+  sfx.explode();
+  if (!weaponized) mistake(win, BOMB_DAMAGE, t(`-${BOMB_DAMAGE}% 爆発した！`, `-${BOMB_DAMAGE}% BOOM!`));
+  for (const other of [...game.windows]) {
+    if (other.kind !== 'watcher' && find(other.id) && withinBlast(win, other)) damage(other.id, 1, 'bowling');
+  }
+}
+
+/** 事件：まとめて押し寄せる、爆弾、停電、アップデート */
+export function trigger(kind: NightEvent): void {
+  const { w, h } = desk.bounds();
+  if (kind === 'storm') {
+    // 固まって出るので、1枚投げ込めば連鎖する
+    const cx = w * (0.35 + game.random() * 0.3);
+    const cy = h * (0.2 + game.random() * 0.3);
+    for (let i = 0; i < STORM_SIZE; i++) {
+      const win = spawn('popup', { x: cx + (i % 3) * 70 - 130, y: cy + Math.floor(i / 3) * 90 + i * 8 });
+      if (win) win.drainRate *= 0.2;
+    }
+    fx.banner(t('ポップアップの嵐！投げ込め', 'POPUP STORM! Throw into it'));
+  } else if (kind === 'bombs') {
+    spawn('bomb');
+    spawn('bomb');
+    for (let i = 0; i < 3; i++) spawn('popup');
+    fx.banner(t('💣 爆弾が届いた', '💣 BOMB DELIVERY'));
+  } else if (kind === 'update') {
+    spawn('update');
+    fx.banner(t('⚠ 勝手に更新が始まった', '⚠ UPDATE STARTED'));
+  } else {
+    game.blackout = BLACKOUT_SEC;
+    desk.setBlackout(true);
+    for (let i = 0; i < 2; i++) spawn('popup');
+    fx.banner(t('停電……明かりは手元だけ', 'BLACKOUT'));
+  }
+  sfx.error();
+}
+
+/** 時限式の怪異を進める。消えたら true */
+function tickFuse(win: AnomalyWin, dt: number): boolean {
+  win.fuse -= dt;
+  desk.showFuse(win, win.kind === 'bomb' ? BOMB_FUSE_SEC : UPDATE_FUSE_SEC);
+  if (win.fuse > 0) return false;
+  if (win.kind === 'bomb') {
+    explode(win, false);
+  } else {
+    removeWindow(win);
+    mistake(win, 8, t('更新が完了した！増えた', 'Update installed! They multiplied'));
+    for (let i = 0; i < 3; i++) spawn('popup', { x: win.x + i * 60, y: win.y + i * 40 });
+  }
+  return true;
 }
 
 function removeWindow(win: AnomalyWin): void {
@@ -212,7 +296,17 @@ export function mistake(win: AnomalyWin, cost: number, message: string): void {
 }
 
 export function closeButton(win: AnomalyWin): void {
-  if (win.kind === 'mimic' && !win.revealed) mistake(win, 12, t('-12% 罠だ！掴んで捨てろ', '-12% A trap! Grab it instead'));
+  if (win.kind === 'runaway' && win.frozenTimer <= 0) {
+    const { w, h } = desk.bounds();
+    win.x = Math.random() * Math.max(0, w - win.w);
+    win.y = Math.random() * Math.max(0, h - win.h);
+    desk.place(win);
+    fx.floatText(win.x, win.y, t('避けられた！何かぶつけろ', 'Dodged! Throw something at it'), 'info');
+    sfx.whoosh();
+  } else if (win.kind === 'update') damage(win.id, 1, win.hp <= 1 ? 'bowling' : 'close');
+  else if (win.kind === 'bomb') {
+    fx.floatText(win.x, win.y, t('×は効かない！投げろ', 'The X does nothing! Fling it'), 'info');
+  } else if (win.kind === 'mimic' && !win.revealed) mistake(win, 12, t('-12% 罠だ！掴んで捨てろ', '-12% A trap! Grab it instead'));
   else damage(win.id, 1, 'close');
 }
 
@@ -242,6 +336,13 @@ export function dropInTrash(win: AnomalyWin): void {
   destroy(win.id, 'trash');
 }
 
+/** 掴めない怪異。掴もうとした理由を返す */
+export function grabRefusal(win: AnomalyWin): string | null {
+  if (win.kind === 'runaway' && win.frozenTimer <= 0) return t('すばしこくて掴めない！何かぶつけろ', 'Too slippery! Throw something at it');
+  if (win.kind === 'update') return t('掴めない！×を連打', 'Cannot grab it! Mash the X');
+  return null;
+}
+
 function fly(win: AnomalyWin, dt: number): void {
   const { w, h } = desk.bounds();
   const still = stepFlight(win, dt, w, h);
@@ -255,9 +356,11 @@ function fly(win: AnomalyWin, dt: number): void {
     if (other === win || other.kind === 'watcher' || win.hitIds.includes(other.id) || !overlaps(win, other)) continue;
     win.hitIds.push(other.id);
     fx.shake();
+    if (win.kind === 'bomb') return explode(win, true);
     damage(other.id, 1, 'bowling');
   }
   if (!still) {
+    if (win.kind === 'bomb') return explode(win, true);
     // 何かを巻き込んで止まった窓は、衝撃で自分も壊れる
     if (win.hitIds.length > 0) {
       damage(win.id, 1, 'bowling');
@@ -350,6 +453,23 @@ export function step(dt: number, pointer: { x: number; y: number }): void {
 
   if (game.mode === 'revolt') updateHazard();
 
+  const scheduled = game.mode === 'endless'
+    ? game.elapsed >= (game.eventsFired + 1) * ENDLESS_EVENT_SEC ? endlessEvent(game.eventsFired) : null
+    : night.events[game.eventsFired] && game.elapsed >= night.events[game.eventsFired].at
+      ? night.events[game.eventsFired].kind
+      : null;
+  if (scheduled) {
+    game.eventsFired++;
+    trigger(scheduled);
+    // 事件の直後は通常の出現を止めて、山と谷を作る
+    game.spawnTimer = EVENT_LULL_SEC;
+  }
+  if (game.blackout > 0) {
+    game.blackout -= dt;
+    desk.moveLight(pointer);
+    if (game.blackout <= 0) desk.setBlackout(false);
+  }
+
   let drain = 0;
   for (const win of [...game.windows]) {
     if (!find(win.id)) continue;
@@ -363,6 +483,7 @@ export function step(dt: number, pointer: { x: number; y: number }): void {
       continue;
     }
     drain += win.drainRate;
+    if ((win.kind === 'bomb' || win.kind === 'update') && tickFuse(win, dt)) continue;
     if (draggingId === win.id) continue;
     win.age += dt;
 
@@ -380,7 +501,7 @@ export function step(dt: number, pointer: { x: number; y: number }): void {
     }
   }
 
-  if (game.firewallTimer <= 0) game.ram -= drain * dt;
+  if (game.firewallTimer <= 0) game.ram -= drain * DRAIN_SCALE * dt;
 
   if (game.ram / game.maxRam < 0.3) {
     game.heartTimer -= dt;

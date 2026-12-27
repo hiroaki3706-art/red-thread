@@ -36,7 +36,7 @@ const eyeSvg = `<svg viewBox="0 0 64 40" class="watcher-svg" aria-hidden="true">
 </svg>`;
 
 export function addWindow(win: AnomalyWin): void {
-  const area = byId('desktopArea');
+  const area = byId('winLayer');
   if (!area) return;
   const el = document.createElement('div');
   el.className = `retro-win anomaly-win kind-${win.kind}`;
@@ -46,7 +46,9 @@ export function addWindow(win: AnomalyWin): void {
       ? `<div class="win-actions"><button class="retro-btn" data-wact="trap">OK</button></div>`
       : win.kind === 'watcher'
         ? `<div class="watcher-box">${eyeSvg}</div>`
-        : '';
+        : win.kind === 'bomb' || win.kind === 'update'
+          ? `<div class="fuse"><i></i><b></b></div>`
+          : '';
   const hp = win.maxHp > 1 ? `<span class="win-hp">HP ${win.hp}/${win.maxHp}</span>` : '';
   el.innerHTML = `<div class="win-titlebar"><span class="win-title">${tr(win.title)}</span>${hp}
       <button class="win-close" data-wact="close" aria-label="${t('閉じる', 'Close')}">×</button></div>
@@ -117,6 +119,24 @@ export function showHazard(hazard: Hazard | null): void {
         : '';
 }
 
+export function showFuse(win: AnomalyWin, total: number): void {
+  const el = els.get(win.id);
+  const bar = el?.querySelector<HTMLElement>('.fuse i');
+  const label = el?.querySelector('.fuse b');
+  if (!bar || !label) return;
+  const left = Math.max(0, win.fuse / total);
+  bar.style.width = `${(win.kind === 'bomb' ? left : 1 - left) * 100}%`;
+  label.textContent = win.kind === 'bomb' ? `${Math.ceil(win.fuse)}` : `${Math.floor((1 - left) * 100)}%`;
+}
+
+export const setBlackout = (on: boolean): void => void byId('desktopArea')?.classList.toggle('blackout', on);
+
+export function moveLight(pointer: { x: number; y: number }): void {
+  const el = byId('dark');
+  el?.style.setProperty('--lx', `${pointer.x}px`);
+  el?.style.setProperty('--ly', `${pointer.y}px`);
+}
+
 /** 画面の向こうからの一言 */
 export function whisper(text: string): void {
   const box = byId('whisper');
@@ -132,6 +152,8 @@ export function shellHtml(): string {
     <div class="crt-overlay"></div>
     <div class="desktop-area" id="desktopArea">
       <div class="night-watermark">${tr(currentNight().title)}</div>
+      <div class="win-layer" id="winLayer"></div>
+      <div class="dark" id="dark"></div>
       <div class="hazard" id="hazard" role="status"></div>
       <div class="hud-score"><div id="scoreText">0</div><div class="combo" id="comboText"></div></div>
       <div class="desk-icons">

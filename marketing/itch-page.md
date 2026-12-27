@@ -21,6 +21,7 @@ Haunted windows keep opening. Grab one, **fling it**, and watch it smash through
 
 - 🗑️ Physics you can feel: throw windows, chain combos, hit OVERDRIVE
 - 🪟 Popups that multiply, errors that run away, fake warnings whose X is a trap
+- 💣 Fling logic bombs into the crowd, mash forced updates, survive popup storms and blackouts
 - 👁 Something behind the screen is watching. Deleting it is your choice
 - 🌅 Two endings
 - ⚠ Night 6: the OS fights back, breaking your trash and hijacking your mouse
@@ -38,6 +39,7 @@ Plays in your browser. No install. English and Japanese.
 
 - 🗑️ 投げる、巻き込む、コンボをつなぐ
 - 🪟 増えるPOPUP、逃げるエラー、×が罠の偽警告
+- 💣 爆弾を群れに投げ込み、強制アップデートを連打で止め、嵐と停電を乗り切る
 - 👁 画面の向こうから誰かが見ている。消すかどうかは、あなた次第
 - 🌅 結末は2つ
 - ⚠ クリア後の第6夜：ゴミ箱が壊れ、マウスが乗っ取られる

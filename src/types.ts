@@ -1,7 +1,10 @@
 /** [日本語, English] */
 export type Text = readonly [string, string];
 
-export type AnomalyKind = 'popup' | 'runaway' | 'mimic' | 'leech' | 'watcher' | 'boss';
+export type AnomalyKind = 'popup' | 'runaway' | 'mimic' | 'leech' | 'watcher' | 'boss' | 'bomb' | 'update';
+
+/** 勤務中に起きる事件 */
+export type NightEvent = 'storm' | 'bombs' | 'blackout' | 'update';
 
 export interface AnomalyWin {
   id: string;
@@ -21,6 +24,8 @@ export interface AnomalyWin {
   revealed: boolean;
   zIndex: number;
   age: number;
+  /** 爆弾とアップデートの残り秒数 */
+  fuse: number;
   /** 投げられて飛んでいる最中か */
   flying: boolean;
   /** この1投ですでにぶつかった相手 */
@@ -65,6 +70,8 @@ export interface NightDef {
   maxConcurrent: number;
   pool: AnomalyKind[];
   hasBoss?: boolean;
+  /** at は勤務開始からの秒数 */
+  events: { at: number; kind: NightEvent }[];
   /** 勤務の途中に割り込むメッセージ（at は進行率 0〜1） */
   messages: { at: number; text: Text }[];
 }

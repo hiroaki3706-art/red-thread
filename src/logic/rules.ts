@@ -1,5 +1,5 @@
 // 画面にも保存にも依存しないルール。テストはここを対象にする。
-import type { Hazard, Rank } from '../types';
+import type { Hazard, NightEvent, Rank } from '../types';
 
 export const COMBO_WINDOW_SEC = 3;
 export const OVERDRIVE_EVERY = 8;
@@ -109,6 +109,19 @@ export interface Rect {
 export function overlaps(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
+
+export const BLAST_RADIUS = 360;
+
+export function withinBlast(center: Rect, target: Rect): boolean {
+  const dx = center.x + center.w / 2 - (target.x + target.w / 2);
+  const dy = center.y + center.h / 2 - (target.y + target.h / 2);
+  return Math.hypot(dx, dy) <= BLAST_RADIUS;
+}
+
+/** エンドレスは一定間隔で事件が巡ってくる */
+export const ENDLESS_EVENT_SEC = 16;
+export const endlessEvent = (index: number): NightEvent =>
+  (['storm', 'bombs', 'update', 'blackout'] as const)[index % 4];
 
 /** mulberry32。同じシードなら同じ並びになる */
 export function createRng(seed: number): () => number {

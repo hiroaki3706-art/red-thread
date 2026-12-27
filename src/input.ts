@@ -5,6 +5,7 @@ import * as engine from './game/engine';
 import { game } from './game/state';
 import { overlaps, throwVelocity, type Sample } from './logic/rules';
 import * as desk from './ui/desktop';
+import { floatText } from './ui/fx';
 
 interface Drag {
   id: string;
@@ -54,6 +55,11 @@ function onPointerDown(ev: PointerEvent): void {
   if (target.closest('button')) return;
   const win = findWin(target.closest<HTMLElement>('[data-win]')?.dataset.win);
   if (!win) return;
+  const refusal = engine.grabRefusal(win);
+  if (refusal) {
+    floatText(win.x, win.y, refusal, 'info');
+    return;
+  }
 
   ev.preventDefault();
   win.flying = false;

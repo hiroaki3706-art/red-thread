@@ -45,6 +45,15 @@ export function burst(x: number, y: number, kind: 'shred' | 'pop'): void {
   }
 }
 
+export function blast(x: number, y: number): void {
+  const parent = area();
+  if (!parent || reducedMotion()) return;
+  const el = div('blast');
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
+  addTemp(parent, el, 450);
+}
+
 export function shake(): void {
   const root = document.querySelector<HTMLElement>('.desktop-root');
   if (!root || reducedMotion()) return;

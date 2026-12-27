@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canRescue, comboScore, createRng, crossedOverdrive, dateKey, dateSeed, hazardAt, nightRank, overlaps, shuffled,
+  canRescue, comboScore, createRng, crossedOverdrive, dateKey, dateSeed, hazardAt, nightRank, overlaps, shuffled, withinBlast,
   stepFlight, throwVelocity,
 } from '../src/logic/rules';
 
@@ -69,5 +69,13 @@ describe('night 6 hazards', () => {
     expect(hazardAt(5)).toEqual({ active: 'jam', next: null });
     expect(hazardAt(14)).toEqual({ active: 'mirror', next: null });
     expect(hazardAt(9)).toEqual({ active: null, next: null });
+  });
+});
+
+describe('bomb blast', () => {
+  it('reaches nearby windows only', () => {
+    const bomb = { x: 0, y: 0, w: 100, h: 100 };
+    expect(withinBlast(bomb, { x: 200, y: 0, w: 100, h: 100 })).toBe(true);
+    expect(withinBlast(bomb, { x: 400, y: 0, w: 100, h: 100 })).toBe(false);
   });
 });

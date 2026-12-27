@@ -69,7 +69,8 @@ export const UPGRADE_IDS = Object.keys(UPGRADES) as UpgradeId[];
 export const NIGHTS: NightDef[] = [
   {
     title: ['第1夜：深夜のメンテナンス', 'Night 1: Maintenance'],
-    durationSec: 50, spawnIntervalSec: 2.6, maxConcurrent: 6, pool: ['popup', 'popup', 'runaway'],
+    durationSec: 50, spawnIntervalSec: 3.4, maxConcurrent: 5, pool: ['popup', 'popup', 'runaway'],
+    events: [{ at: 2, kind: 'storm' }, { at: 20, kind: 'update' }, { at: 36, kind: 'storm' }],
     messages: [
       { at: 0.35, text: ['引き継ぎ：ウィンドウは掴んで投げると巻き込めるぞ', 'Handover: throw a window and it takes others with it'] },
       { at: 0.75, text: ['……聞こえますか', '...can you hear me?'] },
@@ -78,6 +79,7 @@ export const NIGHTS: NightDef[] = [
   {
     title: ['第2夜：偽りの警告窓', 'Night 2: False Alarms'],
     durationSec: 55, spawnIntervalSec: 2.3, maxConcurrent: 7, pool: ['popup', 'runaway', 'mimic', 'popup'],
+    events: [{ at: 10, kind: 'storm' }, { at: 24, kind: 'bombs' }, { at: 40, kind: 'storm' }, { at: 46, kind: 'update' }],
     messages: [
       { at: 0.2, text: ['その×は本物じゃない', 'That X is not a real X.'] },
       { at: 0.7, text: ['あなたの前にも、ここに座っていた人がいます', 'Someone sat in your chair before you.'] },
@@ -86,6 +88,7 @@ export const NIGHTS: NightDef[] = [
   {
     title: ['第3夜：メモリを喰う影', 'Night 3: Memory Eaters'],
     durationSec: 60, spawnIntervalSec: 2.1, maxConcurrent: 8, pool: ['popup', 'runaway', 'mimic', 'leech'],
+    events: [{ at: 8, kind: 'bombs' }, { at: 22, kind: 'blackout' }, { at: 38, kind: 'storm' }, { at: 44, kind: 'bombs' }],
     messages: [
       { at: 0.25, text: ['出して', 'Let me out.'] },
       { at: 0.65, text: ['帰り方を忘れました', 'I forgot how to go home.'] },
@@ -94,6 +97,7 @@ export const NIGHTS: NightDef[] = [
   {
     title: ['第4夜：画面の向こうの視線', 'Night 4: The Eyes'],
     durationSec: 65, spawnIntervalSec: 1.9, maxConcurrent: 8, pool: ['popup', 'runaway', 'mimic', 'leech', 'watcher'],
+    events: [{ at: 8, kind: 'blackout' }, { at: 24, kind: 'storm' }, { at: 36, kind: 'update' }, { at: 48, kind: 'blackout' }],
     messages: [
       { at: 0.1, text: ['目は、敵じゃない。放っておけば帰る', 'The eyes are not your enemy. Leave them and they go.'] },
       { at: 0.6, text: ['見ているのは、心配だからです', 'I watch because I am worried about you.'] },
@@ -103,6 +107,7 @@ export const NIGHTS: NightDef[] = [
     title: ['第5夜：KERNEL_PANIC', 'Night 5: KERNEL_PANIC'],
     durationSec: 80, spawnIntervalSec: 1.8, maxConcurrent: 9, pool: ['popup', 'runaway', 'mimic', 'leech', 'watcher'],
     hasBoss: true,
+    events: [{ at: 8, kind: 'storm' }, { at: 20, kind: 'bombs' }, { at: 34, kind: 'blackout' }, { at: 54, kind: 'bombs' }, { at: 66, kind: 'storm' }],
     messages: [
       { at: 0.55, text: ['あれを倒しても、私を消さないで', 'When you fight it, please do not delete me.'] },
       { at: 0.9, text: ['もうすぐ朝です', 'It is almost morning.'] },
@@ -113,20 +118,23 @@ export const NIGHTS: NightDef[] = [
 export const ENDLESS_NIGHT: NightDef = {
   title: ['エンドレス監視', 'Endless Watch'],
   durationSec: Number.POSITIVE_INFINITY, spawnIntervalSec: 2.3, maxConcurrent: 11,
-  pool: ['popup', 'popup', 'runaway', 'mimic', 'leech', 'watcher'], messages: [],
+  pool: ['popup', 'popup', 'runaway', 'mimic', 'leech', 'watcher'], events: [],
+    messages: [],
 };
 
 export const DAILY_NIGHT: NightDef = {
   title: ['本日のシフト', "Today's Shift"],
-  durationSec: 90, spawnIntervalSec: 1.6, maxConcurrent: 10,
-  pool: ['popup', 'popup', 'runaway', 'mimic', 'leech', 'watcher'], messages: [],
+  durationSec: 90, spawnIntervalSec: 2, maxConcurrent: 9,
+  pool: ['popup', 'popup', 'runaway', 'mimic', 'leech', 'watcher'], events: [{ at: 3, kind: 'storm' }, { at: 18, kind: 'bombs' }, { at: 34, kind: 'update' }, { at: 48, kind: 'blackout' }, { at: 62, kind: 'bombs' }, { at: 76, kind: 'storm' }],
+    messages: [],
 };
 
 export const REVOLT_NIGHT: NightDef = {
   title: ['第6夜：OSの反乱', 'Night 6: The OS Revolts'],
   durationSec: 90, spawnIntervalSec: 2, maxConcurrent: 9,
   pool: ['popup', 'popup', 'runaway', 'mimic', 'leech'],
-  messages: [
+  events: [{ at: 4, kind: 'storm' }, { at: 30, kind: 'bombs' }, { at: 56, kind: 'blackout' }, { at: 72, kind: 'storm' }],
+    messages: [
     { at: 0.03, text: ['今度は、私があなたを試します', 'This time, I am the one testing you.'] },
     { at: 0.5, text: ['その手は、本当にあなたの手？', 'Is that hand really yours?'] },
     { at: 0.9, text: ['……また、明日', '...see you tomorrow.'] },

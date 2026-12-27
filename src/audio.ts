@@ -87,6 +87,10 @@ export const sfx = {
     tone(140, 0.18, 'sawtooth', 0.08, 110);
     tone(105, 0.22, 'square', 0.06, 85, 0.05);
   },
+  explode(): void {
+    tone(160, 0.4, 'sawtooth', 0.12, 30);
+    tone(90, 0.5, 'square', 0.09, 25, 0.03);
+  },
   whoosh(): void {
     tone(220, 0.18, 'sine', 0.05, 900);
   },
