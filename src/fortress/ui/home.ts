@@ -1,9 +1,10 @@
 // 起動画面、デスクトップ、依頼、戦績、図鑑、ランク戦の受付。
 import { MISSIONS, MISSION_IDS, TUTORIAL_REWARD, type Player } from '../game/rules';
-import { CONTROLS, CONTROL_IDS, HOSTS, REAL_HOSTS } from '../game/content';
 import { DIVISIONS, RANKED_BUDGET, divisionOf, layoutPoints } from '../game/ranked';
+import { ACHIEVEMENTS, UNLOCKS, levelOf, nextLevelXp, unlockLevel, unlocked, type UnlockId } from '../game/progress';
+import { GRADES } from '../game/world';
 import type { DefenseRecord } from '../net/backend';
-import { appIcon, badge, icon, logo, type AppId } from './art';
+import { appIcon, badge, logo, type AppId } from './art';
 import { TITLE, btn, esc } from './panels';
 
 const BOOT = ['BIOS 2.14 … OK', 'Loading kernel … OK', 'Mounting /secure … OK', 'Starting network service … OK', 'VPN tunnel established (198.51.100.23)', 'Operator console ready.'];
@@ -15,20 +16,25 @@ export const titleHtml = (p: Player | null) => `<div class="title"><div class="b
   <p class="note">パソコンでのプレイがおすすめです。登場する会社・機器はすべて架空です。</p></div>`;
 
 const APP_LIST: [string, AppId, string][] = [
-  ['ranked', 'ranked', 'ランク戦'], ['targets', 'attack', '通常ハッキング'], ['defense', 'defense', 'セキュリティ'], ['tools', 'tools', '攻撃ツール'],
-  ['missions', 'missions', '依頼'], ['logs', 'logs', '監視ログ'], ['stats', 'stats', '戦績'], ['ranking', 'ranking', 'ランキング'],
+  ['incident', 'logs', '緊急対応'], ['ranked', 'ranked', 'ランク戦'], ['targets', 'attack', '通常ハッキング'], ['defense', 'defense', 'セキュリティ'], ['tools', 'tools', '攻撃ツール'],
+  ['missions', 'missions', '依頼'], ['logs', 'missions', '監視ログ'], ['stats', 'stats', '戦績'], ['ranking', 'ranking', 'ランキング'],
   ['codex', 'codex', '図鑑'], ['tutorial', 'tutorial', 'チュートリアル'], ['settings', 'settings', '設定'],
 ];
 const claimable = (p: Player) => MISSION_IDS.filter((m) => !p.daily.claimed.includes(m) && p.daily.progress[m] >= MISSIONS[m].goal).length;
 
-export const desktopHtml = (p: Player) => `<div class="desktop">${APP_LIST.map(([act, art, name]) =>
-  btn(act, '', `${appIcon(art)}<span>${name}</span>${act === 'missions' && claimable(p) ? `<em>${claimable(p)}</em>` : ''}`, 'class="app"')).join('')}</div>`;
+export const desktopHtml = (p: Player) => `<div class="desktop">${APP_LIST.map(([act, art, name]) => {
+  const locked = (act === 'incident' || act === 'ranked') && !unlocked(p, act as UnlockId);
+  const extra = locked ? `<small>Lv${unlockLevel(act as UnlockId)}で解放</small>` : act === 'missions' && claimable(p) ? `<em>${claimable(p)}</em>` : '';
+  return btn(act, '', `${appIcon(art)}<span>${name}</span>${extra}`, `class="app ${locked ? 'locked' : ''}"`);
+}).join('')}</div>`;
 
 export function inboxHtml(p: Player, records: DefenseRecord[], gain: number): string {
   const mail = (from: string, subject: string, act: string, label: string) =>
     `<li><div><b>${from}</b><br><small>${subject}</small></div>${btn(act, '', label)}</li>`;
   const latest = records[0];
+  const soon = UNLOCKS.find((u) => u.level > levelOf(p.xp));
   const list = [
+    soon ? `<li><div><b>レベル ${levelOf(p.xp)}</b><br><small>あと経験値 ${(nextLevelXp(p.xp) ?? p.xp) - p.xp} でLv${levelOf(p.xp) + 1}。次の解放: Lv${soon.level} ${soon.name}</small></div></li>` : '',
     !p.tutorialDone ? mail('教育担当', `まだ研修を受けていませんね。修了で資金${TUTORIAL_REWARD}を支給します。`, 'tutorial', '受ける') : '',
     latest ? mail('監視システム', latest.outcome.result.stars ? `【警告】${esc(latest.attacker)} に侵入されました` : `${esc(latest.attacker)} の侵入を防ぎました`, 'logs', '確認') : '',
     claimable(p) ? mail('依頼主', `達成した依頼が${claimable(p)}件あります`, 'missions', '受取') : mail('依頼主', '今日の依頼を確認してください', 'missions', '開く'),
@@ -53,7 +59,14 @@ export function statsHtml(p: Player): string {
     ['攻撃回数', s.raids], ['成功率', rate(s.wins, s.raids)], ['平均の星', s.raids ? (s.stars / s.raids).toFixed(1) : '-'], ['星3の回数', s.perfect],
     ['防御成功', s.defended], ['防御率', rate(s.defended, s.defended + s.breached)], ['ランクのレート', p.rating], ['今季のランク戦', `${p.rankedPlayed}戦`],
   ];
-  return `<dl class="stat">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
+  const next = nextLevelXp(p.xp);
+  const badges = ACHIEVEMENTS.map((a) => {
+    const v = Math.min(a.goal, a.value(p));
+    return `<li class="${v >= a.goal ? 'on' : ''}"><div><b>${v >= a.goal ? '✓ ' : ''}${a.name}</b><br><small>${a.text}</small></div><small>${v}/${a.goal}</small></li>`;
+  }).join('');
+  return `<p><b>レベル ${levelOf(p.xp)}</b> <small>経験値 ${p.xp}${next ? ` / ${next}` : ''}</small></p>
+    <h3>解放されるもの</h3><ul class="list">${UNLOCKS.map((u) => `<li class="slim ${unlocked(p, u.id) ? 'on' : ''}"><div>${u.name}</div><small>Lv${u.level}</small></li>`).join('')}</ul>
+    <dl class="stat">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><h3>実績</h3><ul class="list">${badges}</ul>`;
 }
 
 const CODEX: [string, string, string][] = [
@@ -70,20 +83,13 @@ const CODEX: [string, string, string][] = [
 export const codexHtml = () => `<p class="note">ゲームの手口は、現実の考え方を簡略化したものです。他人の機器を実際に攻撃することは犯罪です。</p>${
   CODEX.map(([name, how, guard]) => `<details><summary>${name}</summary><p>${how}</p><p class="hl-line">守り方: ${guard}</p></details>`).join('')}`;
 
-export function rankedHtml(p: Player, editing: boolean): string {
+export function rankedHtml(p: Player): string {
   const d = divisionOf(p.rating);
   const rank = DIVISIONS.findIndex((x) => x.name === d.name);
   const next = DIVISIONS[rank + 1];
-  if (!editing) {
-    return `<p class="row-line">${badge(d.color, rank, 44)}<span><b>${d.name}</b> レート ${p.rating}<br><small>${next ? `${next.name}まであと ${next.min - p.rating}` : '最高ランク'} ・ ${p.season} シーズン ${p.rankedPlayed}戦</small></span></p>
-      <p>道具の強さと守りの予算は<b>全員同じ</b>。差がつくのは、守りの配分と、手がかりを読み解く力だけです。始めた時期は関係ありません。</p>
-      ${btn('ranked-find', '', '▶ 対戦相手を探す', 'class="primary big"')}${btn('ranked-edit', '', `ランク用の守りを組む(${layoutPoints(p.layout)}/${RANKED_BUDGET}pt)`, 'class="big"')}
-      <p class="note">毎月シーズンが切り替わり、レートの差は半分に縮まります。</p>`;
-  }
-  const row = (key: string, name: string, value: number) =>
-    `<li class="slim"><div>${name}</div>${btn('layout', `${key}:-1`, '−', value ? '' : 'disabled')}<b>${value}</b>${btn('layout', `${key}:1`, '＋', value >= 3 || layoutPoints(p.layout) >= RANKED_BUDGET ? 'disabled' : '')}</li>`;
-  return `<p>残り <b>${RANKED_BUDGET - layoutPoints(p.layout)}</b> pt。ランク戦の道具はLv2なので、<b>Lv2以上で防げます</b>。</p>
-    <h3>全体の対策</h3><ul class="list">${CONTROL_IDS.map((c) => row(`controls:${c}`, CONTROLS[c].name, p.layout.controls[c])).join('')}</ul>
-    <h3>機器ごと</h3><ul class="list">${REAL_HOSTS.map((h) => `<li class="head">${icon(h, 22)}<b>${HOSTS[h].name}</b></li>${row(`patch:${h}`, '修正パッチ', p.layout.patch[h])}${row(`password:${h}`, 'パスワード', p.layout.password[h])}`).join('')}</ul>
-    ${btn('ranked', '', '← ランク戦の受付へ')}`;
+  const ladder = DIVISIONS.map((x, i) => `<li class="${i === rank ? 'now' : ''}">${badge(x.color, i, 20)}<b>${x.name}</b><small>${x.min ? `${x.min}〜` : '〜1049'} ・ ${GRADES[i].options}択 ・ 追跡×${GRADES[i].noise}</small></li>`).join('');
+  return `<p class="row-line">${badge(d.color, rank, 44)}<span><b>${d.name}</b> レート ${p.rating}<br><small>${next ? `${next.name}まであと ${next.min - p.rating}` : '最高ランク'} ・ ${p.season} シーズン ${p.rankedPlayed}戦</small></span></p>
+    <p>道具と守りの予算は<b>どのランクでも全員同じ</b>。ランクが上がると、読み解きの選択肢が増え、追跡が速くなります。</p>
+    ${btn('ranked-find', '', '▶ 対戦相手を探す', 'class="primary big"')}${btn('ranked-edit', '', `ランク用の守りを組む(${layoutPoints(p.layout)}/${RANKED_BUDGET}pt)`, 'class="big"')}
+    <ol class="ladder">${ladder}</ol><p class="note">毎月シーズンが切り替わり、レートの差は半分に縮まります。</p>`;
 }

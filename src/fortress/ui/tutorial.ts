@@ -2,7 +2,7 @@
 import type { ActionId } from '../game/battle';
 import type { HostId } from '../game/content';
 
-export const TUTORIAL_SEED = 7;
+export const TUTORIAL_SEED = 0;
 
 export interface Step { type: ActionId; host: HostId; text: string }
 
@@ -11,7 +11,7 @@ export const STEPS: Step[] = [
   { type: 'exploit', host: 'mail', text: 'スキャンで稼働中のソフトとバージョンが分かりました。「脆弱性を突く」を押し、そのバージョンが影響範囲に入るものを選びます。' },
   { type: 'osint', host: 'pc', text: '次は人を調べます。「社員PC」を選び、公開情報を調べます。追跡されません。' },
   { type: 'phish', host: 'pc', text: '社員の事情に合う件名の偽メールを送ります。' },
-  { type: 'privesc', host: 'pc', text: '今は一般ユーザーです。権限昇格で管理者になります。' },
+  { type: 'privesc', host: 'pc', text: '今は一般ユーザーです。権限昇格では、一番強い権限(SYSTEM)で動き、誰でも書き換えられるサービスを選びます。' },
   { type: 'creds', host: 'pc', text: '管理者になれば、保存されたパスワードを集められます。' },
   { type: 'scan', host: 'admin', text: '手に入れた認証情報で奥へ。「管理者PC」をスキャンします。' },
   { type: 'login', host: 'admin', text: '盗んだ認証でログインすると、正規の利用者に見えて静かです。' },

@@ -2,7 +2,10 @@
 import { ACTION_IDS, MAX_ACTIONS, type Action, type Defense, type Result, type Tools } from './battle';
 import { CONTROL_IDS, HOST_IDS, MAX_LEVEL, REAL_HOSTS, TOOL_IDS, type ControlId, type RealHost, type ToolId } from './content';
 import { makeName } from './league';
-import { RANKED_BUDGET, START_RATING, layoutPoints, ratingChange, seasonOf } from './ranked';
+import { MAX_OPTIONS } from './puzzle';
+import { RANKED_BUDGET, START_RATING, layoutPoints, ratingChange, seasonOf, stepOf } from './ranked';
+import { unlockLevel, levelOf } from './progress';
+import type { Grade } from './incident';
 
 export interface Player {
   id: string;
@@ -23,11 +26,12 @@ export interface Player {
   stats: Stats;
   daily: Daily;
   tutorialDone: boolean;
+  xp: number;
 }
 
 export type Mode = 'casual' | 'ranked';
-export interface Stats { raids: number; wins: number; stars: number; perfect: number; defended: number; breached: number }
-export interface Daily { day: string; progress: Record<MissionId, number>; claimed: MissionId[] }
+export interface Stats { raids: number; wins: number; stars: number; perfect: number; defended: number; breached: number; incidentS: number }
+export interface Daily { day: string; progress: Record<MissionId, number>; claimed: MissionId[]; incidents: number }
 
 export const MISSIONS = {
   raid: { name: '侵入を2回成功させる', goal: 2, reward: 150 },
@@ -40,7 +44,10 @@ export const TUTORIAL_REWARD = 300;
 const DEFEND_REWARD = 40;
 
 const dayOf = (now: number) => new Date(now + 9 * 3_600_000).toISOString().slice(0, 10);
-const freshDaily = (day: string): Daily => ({ day, progress: { raid: 0, quiet: 0, ranked: 0 }, claimed: [] });
+const freshDaily = (day: string): Daily => ({ day, progress: { raid: 0, quiet: 0, ranked: 0 }, claimed: [], incidents: 0 });
+export const INCIDENT_REWARDS: Record<Grade, { coins: number; xp: number }> = { S: { coins: 200, xp: 120 }, A: { coins: 150, xp: 90 }, B: { coins: 80, xp: 60 }, C: { coins: 30, xp: 40 } };
+export const INCIDENT_PER_DAY = 3;
+const TUTORIAL_XP = 100;
 
 export type Command =
   | { type: 'harden'; host: RealHost; stat: 'patch' | 'password' }
@@ -50,7 +57,8 @@ export type Command =
   | { type: 'rename' }
   | { type: 'layout'; key: string; delta: 1 | -1 }
   | { type: 'claim'; mission: MissionId }
-  | { type: 'tutorial' };
+  | { type: 'tutorial' }
+  | { type: 'incident'; grade: Grade };
 
 const HOUR = 3_600_000;
 const INCOME_PER_HOUR = 40;
@@ -83,21 +91,30 @@ export function newPlayer(id: string, name: string, now: number): Player {
     tools: Object.fromEntries(TOOL_IDS.map((t) => [t, 1])) as Tools,
     collectedAt: now, shieldUntil: 0,
     season: seasonOf(now), rating: START_RATING, rankedPlayed: 0, layout: startLayout(),
-    stats: { raids: 0, wins: 0, stars: 0, perfect: 0, defended: 0, breached: 0 }, daily: freshDaily(dayOf(now)), tutorialDone: false,
+    stats: { raids: 0, wins: 0, stars: 0, perfect: 0, defended: 0, breached: 0, incidentS: 0 }, daily: freshDaily(dayOf(now)), tutorialDone: false, xp: 0,
   };
 }
 
 function startLayout(): Defense {
   const d = emptyDefense();
+  // ゼロデイが無ければ、どの業種でもデータベースまで届かない配置(18ポイント)
   Object.assign(d.patch, { web: 2, mail: 2, vpn: 2, db: 2 });
-  Object.assign(d.password, { admin: 2, db: 2 });
-  Object.assign(d.controls, { mailfilter: 2, edr: 2, mfa: 2 });
+  Object.assign(d.password, { web: 2, file: 2, admin: 2 });
+  Object.assign(d.controls, { edr: 2, waf: 2 });
   return d;
 }
 
 /** 古い保存データに項目を足し、日付やシーズンが変わっていれば区切る */
 export function refresh(saved: Player, now: number): Player {
-  const p: Player = { ...newPlayer(saved.id, saved.name, now), ...saved };
+  const fresh = newPlayer(saved.id, saved.name, now);
+  const p: Player = { ...fresh, ...saved, stats: { ...fresh.stats, ...saved.stats }, daily: { ...fresh.daily, ...saved.daily }, layout: structuredClone(saved.layout ?? fresh.layout) };
+  // レベル導入前から遊んでいる人は、戦った回数の分だけ経験値を持って始める
+  if (saved.xp === undefined) p.xp = (saved.stats?.raids ?? 0) * 60 + (saved.tutorialDone ? TUTORIAL_XP : 0);
+  for (const key of LAYOUT_KEYS) {
+    const [group, name] = key.split(':') as ['patch' | 'password' | 'controls', string];
+    const values = p.layout[group] as Record<string, number>;
+    if (stepOf(key) === 2) values[name] = values[name] >= 2 ? 2 : 0;
+  }
   if (p.daily.day !== dayOf(now)) p.daily = freshDaily(dayOf(now));
   if (p.season !== seasonOf(now)) {
     p.season = seasonOf(now);
@@ -131,6 +148,7 @@ export function apply(player: Player, command: Command, now: number): { player: 
       error = buy(defenseCost(p.defense.controls[command.control]), () => p.defense.controls[command.control]++);
       break;
     case 'tool':
+      if (p.tools[command.tool] >= 2 && levelOf(p.xp) < unlockLevel('tool3')) return no(`Lv3の道具はレベル${unlockLevel('tool3')}で解放されます。`);
       error = buy(toolCost(p.tools[command.tool]), () => p.tools[command.tool]++);
       break;
     case 'collect': {
@@ -146,7 +164,7 @@ export function apply(player: Player, command: Command, now: number): { player: 
     case 'layout': {
       const [group, key] = command.key.split(':') as ['patch' | 'password' | 'controls', string];
       const values = p.layout[group] as Record<string, number>;
-      const next = values[key] + command.delta;
+      const next = values[key] + command.delta * stepOf(command.key);
       if (next < 0 || next > MAX_LEVEL) return no('これ以上は変えられません。');
       values[key] = next;
       if (layoutPoints(p.layout) > RANKED_BUDGET) return no('ポイントが足りません。ほかを下げてから上げてください。');
@@ -164,6 +182,14 @@ export function apply(player: Player, command: Command, now: number): { player: 
       if (p.tutorialDone) return no('受取済みです。');
       p.tutorialDone = true;
       p.coins += TUTORIAL_REWARD;
+      p.xp += TUTORIAL_XP;
+      break;
+    case 'incident':
+      if (p.daily.incidents >= INCIDENT_PER_DAY) return no(`報酬は1日${INCIDENT_PER_DAY}回までです。練習は何度でもできます。`);
+      p.daily.incidents++;
+      p.coins += INCIDENT_REWARDS[command.grade].coins;
+      p.xp += INCIDENT_REWARDS[command.grade].xp;
+      if (command.grade === 'S') p.stats.incidentS++;
       break;
     default: return no('その操作はできません。');
   }
@@ -200,6 +226,7 @@ export function settleAttacker(p: Player, o: Outcome, now: number): Player {
   n.trophies = floor(n.trophies + o.trophies);
   n.stats.raids++;
   n.stats.stars += stars;
+  n.xp += 40 + stars * 20;
   if (stars) n.stats.wins++;
   if (stars === 3) n.stats.perfect++;
   if (stars) n.daily.progress.raid++;
@@ -233,7 +260,7 @@ const oneOf = (list: readonly string[], v: unknown) => typeof v === 'string' && 
 /** 通信で届いた操作の列を、形を確かめてから使う */
 export const isActions = (value: unknown): value is Action[] =>
   Array.isArray(value) && value.length <= MAX_ACTIONS && value.every((a) => object(a) && oneOf(ACTION_IDS, a.type) && oneOf(HOST_IDS, a.host)
-    && (a.choice === undefined || (Number.isInteger(a.choice) && (a.choice as number) >= 0 && (a.choice as number) < 4)));
+    && (a.choice === undefined || (Number.isInteger(a.choice) && (a.choice as number) >= 0 && (a.choice as number) < MAX_OPTIONS)));
 
 export function isCommand(value: unknown): value is Command {
   if (!object(value)) return false;
@@ -243,6 +270,7 @@ export function isCommand(value: unknown): value is Command {
     case 'tool': return oneOf(TOOL_IDS, value.tool);
     case 'layout': return oneOf(LAYOUT_KEYS, value.key) && (value.delta === 1 || value.delta === -1);
     case 'claim': return oneOf(MISSION_IDS, value.mission);
+    case 'incident': return oneOf(['S', 'A', 'B', 'C'], value.grade);
     case 'collect':
     case 'rename':
     case 'tutorial': return true;

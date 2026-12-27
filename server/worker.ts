@@ -3,7 +3,8 @@
 import { resultOf, simulate, type Action } from '../src/fortress/game/battle';
 import { makeName } from '../src/fortress/game/league';
 import { npcLayout, npcPlayer } from '../src/fortress/game/npc';
-import { RANKED_TOOLS, seasonOf } from '../src/fortress/game/ranked';
+import { seasonOf } from '../src/fortress/game/ranked';
+import { raidTerms } from '../src/fortress/game/terms';
 import {
   apply, isActions, isCommand, lootOf, newPlayer, outcomeOf, refresh, settleAttacker, settleDefender, targetOf,
   type Mode, type Outcome, type Player, type Target,
@@ -99,10 +100,10 @@ async function findTargets(env: Env, me: Player, mode: Mode, now: number): Promi
 /** 攻撃を1回だけ確定させる。同じ攻撃が二度届いても、二重には反映しない */
 async function settle(env: Env, raid: RaidRow, actions: Action[], now: number): Promise<Outcome> {
   const snap = JSON.parse(raid.snapshot) as Raid & { attacker: Player };
-  const battle = simulate(snap.target.defense, snap.tools, actions, snap.seed);
+  const battle = simulate(snap.target.defense, snap.tools, actions, snap.seed, snap);
   const outcome = outcomeOf(resultOf(battle), snap.target.mode, snap.target, snap.attacker);
   const record: DefenseRecord = {
-    id: raid.id, at: now, attacker: snap.attacker.name, defense: snap.target.defense, tools: snap.tools, actions, seed: snap.seed, outcome,
+    id: raid.id, at: now, attacker: snap.attacker.name, defense: snap.target.defense, tools: snap.tools, actions, seed: snap.seed, grade: snap.grade, level: snap.level, outcome,
   };
   const claim = await env.DB.prepare('UPDATE raids SET done = 1, outcome = ?, record = ? WHERE id = ? AND done = 0')
     .bind(JSON.stringify(outcome), raid.defender ? JSON.stringify(record) : null, raid.id).run();
@@ -133,7 +134,7 @@ async function startRaid(env: Env, row: Row, targetId: string, now: number): Pro
   }
   const fresh = await findPlayer(env, row.id);
   const me = refresh(JSON.parse(fresh?.data ?? row.data) as Player, now);
-  const raid: Raid = { id: randomId(), target, tools: target.mode === 'ranked' ? RANKED_TOOLS : me.tools, seed: crypto.getRandomValues(new Uint32Array(1))[0] };
+  const raid: Raid = { id: randomId(), target, seed: crypto.getRandomValues(new Uint32Array(1))[0], ...raidTerms(me, target.mode) };
   await env.DB.prepare('INSERT INTO raids (id, attacker, defender, created, snapshot) VALUES (?, ?, ?, ?, ?)')
     .bind(raid.id, row.id, target.cpu ? null : target.id, now, JSON.stringify({ ...raid, attacker: me })).run();
   await env.DB.prepare('UPDATE players SET offers = ? WHERE id = ?').bind('[]', row.id).run();

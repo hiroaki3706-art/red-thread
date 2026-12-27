@@ -1,6 +1,7 @@
 // 社内ネットワークの構成図。攻撃中は侵入の状況、自分の画面では守りの強さを重ねる。
 import { exists, reachable, type Battle, type Defense } from '../game/battle';
 import { HOSTS, HOST_IDS, INTERNET_FACING, LINKS, MAX_LEVEL, type HostId } from '../game/content';
+
 import { hostArt } from './art';
 
 const AT: Record<HostId, [number, number]> = {
@@ -34,10 +35,12 @@ const pips = (n: number, x: number, y: number, label: string) =>
 
 export function mapSvg(v: MapView): string {
   const b = v.battle;
+  const hosts = b?.world.hosts ?? HOSTS;
+  const links = b?.world.links ?? LINKS;
   const shown = HOST_IDS.filter((h) => exists(v.defense, h));
   const wires = [
     ...INTERNET_FACING.map((to) => ({ a: NET, b: AT[to], from: '' as const, to })),
-    ...shown.flatMap((from) => LINKS[from].filter((to) => shown.includes(to)).map((to) => ({ a: AT[from], b: AT[to], from, to }))),
+    ...shown.flatMap((from) => links[from].filter((to) => shown.includes(to)).map((to) => ({ a: AT[from], b: AT[to], from, to }))),
   ].map(({ a, b: end, from, to }) => {
     if (from && cut(v.defense, from, to)) return v.mode === 'own' ? line(a, end, 'wire cut') : line(a, end, 'wire');
     const owned = b && (!from || b.access[from] > 0) && b.access[to] > 0;
@@ -47,11 +50,11 @@ export function mapSvg(v: MapView): string {
 
   const nodes = shown.map((id) => {
     const [x, y] = AT[id];
-    const h = HOSTS[id];
+    const h = hosts[id];
     const access = b?.access[id] ?? 0;
     const cls = ['node', v.selected === id ? 'selected' : '', access === 2 ? 'root' : access ? 'user' : '',
-      b && !reachable(b, id) ? 'far' : '', id === 'decoy' && v.mode === 'own' ? 'trap' : ''].join(' ');
-    const state = !b ? '' : b.encrypted.includes(id) ? '暗号化' : b.taken.includes(id) ? '持ち出し済' : access === 2 ? '管理者' : access ? '侵入中' : b.scanned.includes(id) ? `${h.ports.length}ポート開放` : '';
+      b?.isolated.includes(id) ? 'isolated' : b && v.attacking && !reachable(b, id) ? 'far' : '', id === 'decoy' && v.mode === 'own' ? 'trap' : ''].join(' ');
+    const state = !b ? '' : b.isolated.includes(id) ? '隔離中' : b.encrypted.includes(id) ? '暗号化' : b.taken.includes(id) ? '持ち出し済' : access === 2 ? '管理者' : access ? '侵入中' : b.scanned.includes(id) ? `${h.ports.length}ポート開放` : '';
     const own = v.mode === 'own' && id !== 'decoy' ? pips(v.defense.patch[id], x - 62, y + 62, '修正') + pips(v.defense.password[id], x + 4, y + 62, '鍵') : '';
     return `<g class="${cls}" data-act="host" data-id="${id}" tabindex="0" role="button" aria-label="${h.name}">
       <rect class="box" x="${x - 66}" y="${y - 52}" width="132" height="108" rx="10"/>

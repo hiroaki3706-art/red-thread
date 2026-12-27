@@ -1,10 +1,10 @@
 // CPUの守りと、CPUの攻撃。相手が少ないときや、サーバーがないときに使う。
-import { createRng } from '../../logic/rules';
+import { createRng, shuffled } from '../../logic/rules';
 import type { Action } from './battle';
 import { CONTROL_IDS, MAX_LEVEL, REAL_HOSTS, TOOL_IDS } from './content';
 import { makeName } from './league';
-import { emptyDefense, newPlayer, type Player } from './rules';
-import { RANKED_BUDGET } from './ranked';
+import { LAYOUT_KEYS, emptyDefense, newPlayer, type Player } from './rules';
+import { RANKED_BUDGET, stepOf } from './ranked';
 import type { Defense } from './battle';
 import { solve } from './solver';
 
@@ -26,8 +26,20 @@ function spread(random: () => number, budget: number): Defense {
   return defense;
 }
 
-/** ランク戦のCPUの守り。予算は人と同じ */
-export const npcLayout = (seed: number): Defense => spread(createRng(seed * 3 + 7), RANKED_BUDGET);
+/** ランク戦のCPUの守り。予算と選び方は人と同じ */
+export function npcLayout(seed: number): Defense {
+  const random = createRng(seed * 3 + 7);
+  const defense = emptyDefense();
+  let left = RANKED_BUDGET;
+  for (const key of shuffled(LAYOUT_KEYS.filter((k) => k !== 'controls:backup'), random)) {
+    const [group, name] = key.split(':') as ['patch' | 'password' | 'controls', string];
+    const size = stepOf(key) === 2 ? 2 : 1 + Math.floor(random() * 3);
+    if (size > left) continue;
+    (defense[group] as Record<string, number>)[name] = size;
+    left -= size;
+  }
+  return defense;
+}
 
 /** トロフィーに見合った強さの守りとツールを持つ相手を作る */
 export function npcPlayer(seed: number, trophies: number, now: number): Player {

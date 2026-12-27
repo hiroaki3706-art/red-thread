@@ -2,7 +2,7 @@
 import type { Action, Defense, Tools } from '../game/battle';
 import type { Command, Mode, Outcome, Player, Target } from '../game/rules';
 
-export interface Raid { id: string; target: Target; tools: Tools; seed: number }
+export interface Raid { id: string; target: Target; tools: Tools; seed: number; grade: number; level: number }
 
 /** 自分の守りが攻撃された記録。守りと操作を残すので、そのまま再生できる */
 export interface DefenseRecord {
@@ -13,6 +13,8 @@ export interface DefenseRecord {
   tools: Tools;
   actions: Action[];
   seed: number;
+  grade: number;
+  level: number;
   outcome: Outcome;
 }
 

@@ -1,6 +1,8 @@
 // ハッキングの進行。乱数は使わないので、サーバーが同じ操作列から同じ結果を出せる。
 import { leakOf, profileOf, puzzleFor, serviceOf, lureOf, type Puzzle } from './puzzle';
-import { CREDENTIALS, HOSTS, HOST_IDS, INTERNET_FACING, LINKS, type ControlId, type HostId, type RealHost, type ToolId } from './content';
+import { HOST_IDS, INTERNET_FACING, type ControlId, type HostId, type RealHost, type ToolId } from './content';
+import { GRADES, conditionOf, worldOf, type World } from './world';
+import { unlockLevel } from './progress';
 
 export interface Defense {
   patch: Record<RealHost, number>;
@@ -54,15 +56,23 @@ export interface Battle {
   /** この対戦の問題を決める番号 */
   seed: number;
   osint: boolean;
+  world: World;
+  /** ランクの厳しさ(0が通常) */
+  grade: number;
+  /** 攻撃者のレベル。解放していない手口は使えない */
+  level: number;
+  /** 回線から切り離された機器 */
+  isolated: HostId[];
 }
+export interface Options { grade?: number; level?: number }
 
 export interface Line { kind: 'cmd' | 'ok' | 'fail' | 'info' | 'alert' | 'soc'; text: string }
 
-export const createBattle = (defense: Defense, tools: Tools, seed = 1): Battle => ({
-  defense, tools, seed, osint: false, trace: 0,
+export const createBattle = (defense: Defense, tools: Tools, seed = 1, { grade = 0, level = 99 }: Options = {}): Battle => ({
+  defense, tools, seed, osint: false, trace: 0, world: worldOf(seed), grade, level, isolated: [],
   access: Object.fromEntries(HOST_IDS.map((h) => [h, 0])) as Record<HostId, number>,
   scanned: [], diagnosed: [], creds: [], taken: [], encrypted: [],
-  zerodays: tools.exploit >= 3 ? 2 : 1, wipes: 2, count: 0,
+  zerodays: (tools.exploit >= 3 ? 2 : 1) + conditionOf(seed).zerodays, wipes: 2, count: 0,
 });
 
 export const exists = (d: Defense, h: HostId) => h !== 'decoy' || d.controls.honeypot > 0;
@@ -71,21 +81,23 @@ const passwordOf = (d: Defense, h: HostId) => (h === 'decoy' ? 0 : d.password[h]
 const mfaOn = (d: Defense, h: HostId) => d.controls.mfa >= ({ vpn: 1, admin: 2, file: 3, db: 3 } as Partial<Record<HostId, number>>)[h]!;
 
 /** ファイアウォールで塞がれた経路は通れない */
-function linked(d: Defense, from: HostId, to: HostId): boolean {
+function linked(b: Battle, from: HostId, to: HostId): boolean {
+  const d = b.defense;
   if (from === 'pc' && to === 'admin' && d.controls.firewall >= 2) return false;
   if (from === 'file' && to === 'db' && d.controls.firewall >= 3) return false;
-  return LINKS[from].includes(to) && exists(d, to);
+  return b.world.links[from].includes(to) && exists(d, to);
 }
 
 export const reachable = (b: Battle, h: HostId): boolean =>
-  exists(b.defense, h) && (INTERNET_FACING.includes(h) || b.access[h] > 0 || HOST_IDS.some((from) => b.access[from] > 0 && linked(b.defense, from, h)));
+  exists(b.defense, h) && !b.isolated.includes(h) && (INTERNET_FACING.includes(h) || b.access[h] > 0 || HOST_IDS.some((from) => b.access[from] > 0 && linked(b, from, h)));
 
 export const isOver = (b: Battle): boolean => b.trace >= LIMIT || b.count >= MAX_ACTIONS;
 
 /** その操作が今できないなら、理由を返す */
 export function blocked(b: Battle, { type, host }: Action): string {
   if (isOver(b)) return b.trace >= LIMIT ? '接続を切られました。' : 'これ以上は操作できません。';
-  if (!exists(b.defense, host)) return 'その機器は見つかりません。';
+  if (!exists(b.defense, host) || b.isolated.includes(host)) return 'その機器は見つかりません。';
+  if ((type === 'encrypt' || type === 'clearlog') && b.level < unlockLevel(type)) return `レベル${unlockLevel(type)}で使えるようになります。`;
   const access = b.access[host];
   if (type === 'osint') return host !== 'pc' ? '公開情報の調査は社員PCを選んで行います。' : b.osint ? '調査済みです。' : '';
   if (type === 'phish') return host !== 'pc' ? '偽メールの宛先は社員PCです。' : access ? 'すでに侵入しています。' : '';
@@ -101,14 +113,14 @@ export function blocked(b: Battle, { type, host }: Action): string {
     case 'zeroday': return !b.zerodays ? 'ゼロデイは使い切りました。' : access === 2 ? 'すでに管理者です。' : '';
     case 'privesc': return access === 0 ? '先に侵入してください。' : access === 2 ? 'すでに管理者です。' : '';
     case 'login': return access === 2 ? 'すでに管理者です。' : !b.creds.includes(host) ? 'この機器の認証情報を持っていません。' : '';
-    case 'creds': return access < 2 ? '管理者権限が必要です。' : CREDENTIALS[host].every((h) => b.creds.includes(h)) ? 'ここには新しい認証情報はありません。' : '';
+    case 'creds': return access < 2 ? '管理者権限が必要です。' : b.world.creds[host].every((h) => b.creds.includes(h)) ? 'ここには新しい認証情報はありません。' : '';
     case 'exfil': return host !== 'file' && host !== 'db' ? '持ち出せるのはファイルサーバーとデータベースです。' : access < 2 ? '管理者権限が必要です。' : b.taken.includes(host) ? '持ち出し済みです。' : '';
     case 'encrypt': return access < 2 ? '管理者権限が必要です。' : b.encrypted.includes(host) ? '暗号化済みです。' : '';
     default: return '';
   }
 }
 
-export const puzzleOf = (b: Battle, { type, host }: Action): Puzzle | null => puzzleFor(b.seed, type, host, b.osint);
+export const puzzleOf = (b: Battle, { type, host }: Action): Puzzle | null => puzzleFor(b.seed, type, host, b.osint, GRADES[b.grade].options);
 
 export const succeeds = (b: Battle, action: Action): boolean => {
   const puzzle = puzzleOf(b, action);
@@ -133,7 +145,7 @@ export function noiseOf(b: Battle, action: Action, ok = passes(b, action)): numb
   const { ids, edr, dlp } = b.defense.controls;
   const watch = action.type === 'exfil' ? 1 + 0.25 * ids + 0.35 * dlp : 1 + 0.25 * (NETWORK.includes(action.type) ? ids : edr);
   const hide = 1 - 0.15 * (b.tools.stealth - 1);
-  return Math.round(ACTIONS[action.type].noise * watch * hide * (ok ? 1 : 1.6));
+  return Math.round(ACTIONS[action.type].noise * watch * hide * (ok ? 1 : 1.6) * conditionOf(b.seed).noise * GRADES[b.grade].noise);
 }
 
 export const commandText = ({ type, host }: Action) => `${type} ${host}`;
@@ -145,7 +157,7 @@ export function act(b: Battle, action: Action): { error: string; lines: Line[] }
   const { type, host } = action;
   const puzzle = puzzleOf(b, action);
   if (puzzle && (action.choice === undefined || !puzzle.options[action.choice])) return { error: '使うものを選んでください。', lines: [] };
-  const h = HOSTS[host];
+  const h = b.world.hosts[host];
   const d = b.defense;
   const ok = succeeds(b, action);
   const noise = noiseOf(b, action, ok);
@@ -199,17 +211,17 @@ export function act(b: Battle, action: Action): { error: string; lines: Line[] }
       } else say(wrong ? '[-] 失敗: 心当たりがないと怪しまれ、通報されました' : '[-] 失敗: メール対策に隔離され、情報システム部に通報されました', 'fail');
       break;
     case 'sqli':
-      say("POST /login  id=' OR 1=1 --");
+      say(`[*] ${puzzle?.options[action.choice ?? 0].split('  →  ')[0]} に細工した値を送信中 ...`);
       if (ok) {
         b.taken.push('sqli');
         say('[+] 顧客テーブルの一部を取得しました', 'ok');
-      } else say('[-] 403 Forbidden: WAFに遮断されました', 'fail');
+      } else say(wrong ? '[-] 失敗: この入力欄はきちんと処理されています' : '[-] 403 Forbidden: WAFに遮断されました', 'fail');
       break;
     case 'privesc':
       if (ok) {
         b.access[host] = 2;
         say('[+] 管理者権限を取得しました', 'ok');
-      } else say('[-] 端末監視(EDR)が不審なプロセスを停止しました', 'fail');
+      } else say(wrong ? '[-] 失敗: そのサービスは足がかりになりません' : '[-] 端末監視(EDR)が不審なプロセスを停止しました', 'fail');
       break;
     case 'zeroday':
       b.zerodays--;
@@ -218,9 +230,9 @@ export function act(b: Battle, action: Action): { error: string; lines: Line[] }
       say(`[+] 未公表の脆弱性で ${h.domain} の管理者権限を取得`, 'ok');
       break;
     case 'creds': {
-      const found = CREDENTIALS[host].filter((x) => !b.creds.includes(x));
+      const found = b.world.creds[host].filter((x) => !b.creds.includes(x));
       b.creds.push(...found);
-      found.forEach((x) => say(`[+] 認証情報を発見: ${HOSTS[x].domain} の管理者`, 'ok'));
+      found.forEach((x) => say(`[+] 認証情報を発見: ${b.world.hosts[x].domain} の管理者`, 'ok'));
       break;
     }
     case 'login':
@@ -281,8 +293,8 @@ export function resultOf(b: Battle): Result {
   };
 }
 
-export function simulate(defense: Defense, tools: Tools, actions: Action[], seed = 1): Battle {
-  const b = createBattle(defense, tools, seed);
+export function simulate(defense: Defense, tools: Tools, actions: Action[], seed = 1, options: Options = {}): Battle {
+  const b = createBattle(defense, tools, seed, options);
   for (const a of actions) act(b, a);
   return b;
 }

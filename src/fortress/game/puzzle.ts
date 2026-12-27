@@ -1,33 +1,50 @@
-// 実力が出る「読み解き」。脆弱性はバージョン、パスワードは漏えい例、偽メールは相手の事情から選ぶ。
+// 実力が出る「読み解き」。版数、漏えいした癖、相手の事情、応答、権限を読んで選ぶ。
 import { createRng, shuffled } from '../../logic/rules';
 import { HOST_IDS, type HostId } from './content';
 
 export interface Puzzle { question: string; clues: string[]; options: string[]; answer: number }
 export interface Profile { name: string; pet: string; hobby: string; joined: number; birthday: string }
 
+export const MAX_OPTIONS = 6;
+
 const PRODUCTS: Record<HostId, [string, string]> = {
   web: ['HarborHTTP', 'HarborHTTPd'], mail: ['PostRelay', 'PostRoute'], vpn: ['GateVPN', 'GateView'], pc: ['ShareLink', 'ShareLine'],
   file: ['StoreSMB', 'StoreSFTP'], admin: ['RemoteDesk', 'RemoteDock'], db: ['QuartzSQL', 'QuartzNoSQL'], decoy: ['OldFTPd', 'OldHTTPd'],
 };
-const NAMES = ['佐藤', '鈴木', '高橋', '田中', '伊藤', '渡辺', '山本', '中村'];
-const PETS = ['Sora', 'Momo', 'Kotaro', 'Hana', 'Maru', 'Rin', 'Leo', 'Choco'];
-const HOBBIES = ['Tennis', 'Camp', 'Guitar', 'Ramen', 'Soccer', 'Anime', 'Coffee', 'Fishing'];
+const NAMES = ['佐藤', '鈴木', '高橋', '田中', '伊藤', '渡辺', '山本', '中村', '小林', '加藤', '吉田', '松本'];
+const PETS = ['Sora', 'Momo', 'Kotaro', 'Hana', 'Maru', 'Rin', 'Leo', 'Choco', 'Mugi', 'Kuro', 'Fuku', 'Yuzu'];
+const HOBBIES = ['Tennis', 'Camp', 'Guitar', 'Ramen', 'Soccer', 'Anime', 'Coffee', 'Fishing', 'Travel', 'Sauna', 'Bike', 'Shogi'];
 const LURES = [
   { dept: '経理部', event: '月末の請求書処理に追われている', subject: '【取引先】請求書の差し替えのお願い' },
   { dept: '営業部', event: '来週、大阪へ出張する予定', subject: '【旅行代理店】ご予約の新幹線が変更になりました' },
   { dept: '人事部', event: '年末調整の書類を回収している', subject: '【要対応】年末調整の提出書類に不備があります' },
   { dept: '情報システム部', event: '社内システムの移行を担当している', subject: '【保守業者】移行ツールの更新版を送付します' },
   { dept: '広報部', event: '展示会の出展準備をしている', subject: '【展示会事務局】出展者向け案内が更新されました' },
+  { dept: '総務部', event: 'オフィスの引っ越しを仕切っている', subject: '【引越業者】見積書の内容をご確認ください' },
+  { dept: '採用担当', event: '中途採用の応募を受け付けている', subject: '【応募者】職務経歴書を送付いたします' },
+  { dept: '購買部', event: '新しい仕入先を探している', subject: '【新規取引】製品カタログと価格表のご案内' },
+  { dept: '役員秘書', event: '役員の会食を手配している', subject: '【会食会場】ご予約内容の確認書' },
+  { dept: '開発部', event: '外注先と仕様を詰めている', subject: '【外注先】仕様書の修正版をお送りします' },
 ];
 const PATTERNS: { label: string; make: (p: Profile) => string }[] = [
   { label: 'ペットの名前 + 入社年', make: (p) => `${p.pet}${p.joined}` },
   { label: '趣味 + 入社年', make: (p) => `${p.hobby}${p.joined}` },
   { label: 'ペットの名前 + 誕生日', make: (p) => `${p.pet}${p.birthday}` },
   { label: '趣味 + 誕生日', make: (p) => `${p.hobby}${p.birthday}` },
+  { label: '誕生日 + ペットの名前', make: (p) => `${p.birthday}${p.pet}` },
+  { label: '入社年 + 趣味', make: (p) => `${p.joined}${p.hobby}` },
 ];
+const PARAMS = ['/item?id=', '/search?q=', '/login?user=', '/news?page=', '/list?sort=', '/cart?ref=', '/doc?name=', '/help?topic='];
+const SAFE = ['200 OK (0件)', '200 OK 入力が記号として表示された', '403 Forbidden', '404 Not Found', '400 Bad Request', '500 タイムアウト', '302 Redirect /top'];
+const SERVICES = ['backupd', 'printspool', 'updater', 'logrotate', 'indexer', 'telemetry', 'scheduler', 'antiscan'];
 
 const rng = (seed: number, host: HostId, salt: number) => createRng((seed + HOST_IDS.indexOf(host) * 977 + salt * 7919) >>> 0);
 const pick = <T>(list: readonly T[], random: () => number): T => list[Math.floor(random() * list.length)];
+/** 正解1つと外れを混ぜる */
+function mix(right: string, wrong: string[], count: number, random: () => number): { options: string[]; answer: number } {
+  const options = shuffled([right, ...shuffled(wrong, random).slice(0, count - 1)], random);
+  return { options, answer: options.indexOf(right) };
+}
 
 export function profileOf(seed: number, host: HostId): Profile {
   const r = rng(seed, host, 1);
@@ -42,42 +59,67 @@ export const serviceOf = (seed: number, host: HostId) => `${PRODUCTS[host][0]} $
 export const leakOf = (seed: number, host: HostId) => `${PATTERNS[Math.floor(rng(seed, host, 3)() * PATTERNS.length)].make(profileOf(seed, host))}!`;
 export const lureOf = (seed: number) => pick(LURES, rng(seed, 'pc', 4));
 
-function exploitPuzzle(seed: number, host: HostId): Puzzle {
+function exploitPuzzle(seed: number, host: HostId, count: number): Puzzle {
   const r = rng(seed, host, 5);
   const [product, lookalike] = PRODUCTS[host];
   const v = versionNumber(seed, host);
   const n = (max: number) => Math.floor(r() * max);
   const entry = (name: string, from: number, to: number) => `VDB-2026-${String(1000 + n(9000))} | ${name} ${version(from)} ～ ${version(to)}`;
   const right = entry(product, v - 1 - n(12), v + n(6));
-  const options = shuffled([right, entry(product, v - 24, v - 1 - n(3)), entry(product, v + 1 + n(3), v + 24), entry(lookalike, v - 8, v + 8)], r);
-  return { question: 'このバージョンに効く脆弱性はどれ？', clues: [`稼働中: ${serviceOf(seed, host)}`], options, answer: options.indexOf(right) };
+  const wrong = [
+    entry(product, v - 24, v - 1 - n(3)), entry(product, v + 1 + n(3), v + 24), entry(lookalike, v - 8, v + 8),
+    entry(product, v - 60, v - 30), entry(lookalike, v - 3, v + 3),
+  ];
+  return { question: 'このバージョンに効く脆弱性はどれ？', clues: [`稼働中: ${serviceOf(seed, host)}`], ...mix(right, wrong, count, r) };
 }
 
-function crackPuzzle(seed: number, host: HostId, known: boolean): Puzzle {
+function crackPuzzle(seed: number, host: HostId, known: boolean, count: number): Puzzle {
   const p = profileOf(seed, host);
   const leak = leakOf(seed, host);
+  const right = PATTERNS.find((x) => `${x.make(p)}!` === leak)!.label;
   return {
     question: 'どの作り方の辞書で解析する？',
     clues: [`過去の漏えい例: ${leak}`, known ? `担当 ${p.name}: ペット ${p.pet} / 趣味 ${p.hobby} / 入社 ${p.joined}年 / 誕生日 ${p.birthday}` : '担当者の情報がありません(osint pc で調べられます)'],
-    options: PATTERNS.map((x) => x.label),
-    answer: PATTERNS.findIndex((x) => `${x.make(p)}!` === leak),
+    ...mix(right, PATTERNS.map((x) => x.label).filter((l) => l !== right), count, rng(seed, host, 8)),
   };
 }
 
-function phishPuzzle(seed: number, known: boolean): Puzzle {
+function phishPuzzle(seed: number, known: boolean, count: number): Puzzle {
   const target = lureOf(seed);
-  const r = rng(seed, 'pc', 6);
-  const options = shuffled([target, ...shuffled(LURES.filter((l) => l !== target), r).slice(0, 3)], r).map((l) => l.subject);
   return {
     question: 'どの件名なら開いてもらえる？',
     clues: [known ? `宛先: ${target.dept} ${profileOf(seed, 'pc').name}さん。${target.event}` : '相手の事情が分かりません(osint pc で調べられます)'],
-    options, answer: options.indexOf(target.subject),
+    ...mix(target.subject, LURES.filter((l) => l !== target).map((l) => l.subject), count, rng(seed, 'pc', 6)),
   };
 }
 
-export function puzzleFor(seed: number, type: string, host: HostId, known: boolean): Puzzle | null {
-  if (type === 'exploit') return exploitPuzzle(seed, host);
-  if (type === 'crack') return crackPuzzle(seed, host, known);
-  if (type === 'phish') return phishPuzzle(seed, known);
-  return null;
+function sqliPuzzle(seed: number, count: number): Puzzle {
+  const r = rng(seed, 'web', 9);
+  const params = shuffled(PARAMS, r);
+  const right = `GET ${params[0]}'  →  500 SQL syntax error near "'"`;
+  const wrong = params.slice(1).map((p) => `GET ${p}'  →  ${pick(SAFE, r)}`);
+  return { question: 'どの入力欄が無防備？', clues: ['記号を1つ送ってみた時の応答ログです。'], ...mix(right, wrong, count, r) };
+}
+
+function privescPuzzle(seed: number, host: HostId, count: number): Puzzle {
+  const r = rng(seed, host, 10);
+  const names = shuffled(SERVICES, r);
+  const line = (name: string, user: string, write: string) => `${name.padEnd(11)} 実行権限:${user} / 本体の書き換え:${write}`;
+  const right = line(names[0], 'SYSTEM', '誰でも可');
+  const wrong = [
+    line(names[1], 'SYSTEM', '管理者のみ'), line(names[2], 'user', '誰でも可'), line(names[3], 'SYSTEM', '不可'),
+    line(names[4], 'SERVICE', '誰でも可'), line(names[5], 'user', '管理者のみ'),
+  ];
+  return { question: '管理者になる足がかりにできるのは？', clues: ['動いているサービスの一覧です。一番強い権限で動き、自分が書き換えられるものを探します。'], ...mix(right, wrong, count, r) };
+}
+
+export function puzzleFor(seed: number, type: string, host: HostId, known: boolean, count = 4): Puzzle | null {
+  switch (type) {
+    case 'exploit': return exploitPuzzle(seed, host, count);
+    case 'crack': return crackPuzzle(seed, host, known, count);
+    case 'phish': return phishPuzzle(seed, known, count);
+    case 'sqli': return sqliPuzzle(seed, count);
+    case 'privesc': return privescPuzzle(seed, host, count);
+    default: return null;
+  }
 }

@@ -1,4 +1,6 @@
 // 右側の操作パネルと、重ねて出す画面の中身。
+import { levelOf } from '../game/progress';
+import { conditionOf } from '../game/world';
 import { ACTIONS, ACTION_IDS, blocked, isOver, noiseOf, resultOf, type ActionId, type Battle } from '../game/battle';
 import { leakOf, profileOf, serviceOf, type Puzzle } from '../game/puzzle';
 import { divisionOf } from '../game/ranked';
@@ -28,7 +30,7 @@ export function topHtml(p: Player | null, online: boolean): string {
   const brand = `<b class="logo">${logo}${TITLE}</b>`;
   if (!p) return brand;
   return `${brand}<span class="chip">${online ? '● オンライン' : '○ オフライン(CPU戦)'}</span><span class="chip">${leagueBadge(p.trophies)}${esc(p.name)}</span>
-    <span class="chip">ランク <b>${divisionOf(p.rating).name} ${p.rating}</b></span><span class="chip">評価 <b>${p.trophies}</b></span><span class="chip">資金 <b>${p.coins}</b></span>${btn('home', '', 'ホーム')}${btn('help', '', '遊び方')}`;
+    <span class="chip">Lv <b>${levelOf(p.xp)}</b></span><span class="chip">ランク <b>${divisionOf(p.rating).name} ${p.rating}</b></span><span class="chip">評価 <b>${p.trophies}</b></span><span class="chip">資金 <b>${p.coins}</b></span>${btn('home', '', 'ホーム')}${btn('help', '', '遊び方')}`;
 }
 
 export function defenseHtml(p: Player, selected: HostId | ''): string {
@@ -109,7 +111,7 @@ function intel(b: Battle, host: HostId): string {
 export function raidHtml(d: Deck): string {
   const b = d.battle;
   const r = resultOf(b);
-  const h = HOSTS[d.selected];
+  const h = b.world.hosts[d.selected];
   const usable: ActionId[] = ACTION_IDS.filter((type) => {
     if (type === 'osint' || type === 'phish') return d.selected === 'pc';
     if (type === 'sqli') return d.selected === 'web';
@@ -124,7 +126,8 @@ export function raidHtml(d: Deck): string {
     const shown = b.diagnosed.includes(d.selected) || type === 'clearlog' ? noise : `追跡 +${ACTIONS[type].noise}〜`;
     return btn('op', type, `<b>${ACTIONS[type].name}</b><small>${reason || `${ACTIONS[type].role} ・ ${shown}`}</small>`, `class="op ${type} ${d.lesson?.type === type && d.lesson.host === d.selected ? 'guide' : ''}" ${off(Boolean(reason) || d.typing || isOver(b))}`);
   }).join('');
-  return `<div class="status">${stars(r.stars)}<span>奪取データ <b>${r.percent}%</b></span></div>${meter(b.trace, '追跡度(100で切断)')}
+  const condition = conditionOf(b.seed);
+  return `<p class="case"><b>${esc(b.world.company)}</b>(${b.world.kind}) ・ <span title="${condition.text}">${condition.name}</span></p><div class="status">${stars(r.stars)}<span>奪取データ <b>${r.percent}%</b></span></div>${meter(b.trace, '追跡度(100で切断)')}
     <h2 class="row-line">${icon(d.selected)}${h.name}</h2><p class="mono">${h.domain} / ${h.ip}</p>${intel(b, d.selected)}
     ${d.lesson ? `<p class="coach lesson"><b>${d.lesson.step}</b> ${d.lesson.text}</p>` : d.hints ? `<p class="coach">${hint(b)}</p>` : ''}<div class="ops">${buttons || '<p class="note">この機器でできることはありません。</p>'}</div>
     ${btn('disconnect', '', b.count ? '切断して終了(戦果を確定)' : 'やめて戻る', 'class="danger"')}`;
@@ -164,6 +167,9 @@ export function settingsHtml(s: Settings, p: Player | null): string {
 
 export const confirmHtml = (title: string, text: string, act: string, label: string) =>
   dialog(`<h2>${title}</h2><p>${text}</p><div class="row">${btn(act, '', label, 'class="danger"')}${btn('close', '', 'やめる')}</div>`);
+
+export const lessonDoneHtml = (rewarded: boolean) => dialog(`<h2>研修を修了しました</h2><p>データの持ち出しに成功しました。${rewarded ? '報酬の資金を支給しました。' : ''}<br>次は、自社の守りを固めるか、通常ハッキングで腕試しを。</p>
+  <div class="row">${btn('home', '', 'ホームへ', primary)}${btn('defense', '', '守りを固める')}</div>`);
 
 export function resultHtml(o: Outcome): string {
   const r = o.result;

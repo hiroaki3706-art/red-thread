@@ -3,6 +3,8 @@ import type { Defense, Tools } from './battle';
 import { CONTROL_IDS, REAL_HOSTS, TOOL_IDS } from './content';
 
 export const RANKED_BUDGET = 18;
+/** Lv2(2pt)で防げるか、素通しかの2択になる項目 */
+export const stepOf = (key: string) => (/^(patch|password):|:(waf|mailfilter|edr)$/.test(key) ? 2 : 1);
 export const START_RATING = 1000;
 export const RANKED_TOOLS = Object.fromEntries(TOOL_IDS.map((t) => [t, 2])) as Tools;
 

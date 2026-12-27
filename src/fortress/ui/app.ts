@@ -1,6 +1,10 @@
 // 画面の切り替えと、ハッキングの進行。
 import { ACTIONS, ACTION_IDS, act, blocked, createBattle, isOver, puzzleOf, simulate, succeeds, type Action, type ActionId, type Battle, type Line } from '../game/battle';
 import { HOSTS, HOST_IDS, type ControlId, type HostId, type RealHost, type ToolId } from '../game/content';
+import { RESPONSES, RESPONSE_IDS, attackerTurn, respond, startIncident, type Incident, type ResponseId } from '../game/incident';
+import { levelOf, unlockLevel, unlocked, type UnlockId } from '../game/progress';
+import { conditionOf } from '../game/world';
+import * as defend from './defend';
 import { emptyDefense, income, newPlayer, type Command, type MissionId, type Mode, type Outcome, type Player, type Target } from '../game/rules';
 import type { Backend, DefenseRecord, Raid, Rank } from '../net/backend';
 import { SAVE_KEY } from '../net/local';
@@ -15,17 +19,20 @@ import { STEPS, TUTORIAL_SEED } from './tutorial';
 const HELP_KEY = 'ops-help-seen';
 const LINE_DELAY: Record<Settings['speed'], number> = { slow: 420, normal: 170, instant: 0 };
 const REPLAY_PAUSE = 700;
+const TEMPO: Record<Settings['tempo'], number> = { slow: 11_000, normal: 8000, fast: 5500 };
+const RESPONSE_COOLDOWN = 2500;
 
 interface Fight { battle: Battle; raid: Raid | null; actions: Action[]; selected: HostId; finished: boolean; lesson: number | null }
+interface Watch { incident: Incident | null; selected: HostId; cooling: boolean }
 interface Replay { battle: Battle; record: DefenseRecord; next: number; selected: HostId }
 type Screen =
   | { name: 'title' } | { name: 'home' } | { name: 'defense'; selected: HostId | '' } | { name: 'tools' } | { name: 'targets'; list: Target[] }
-  | { name: 'ranked'; editing: boolean } | { name: 'missions' } | { name: 'stats' } | { name: 'codex' }
+  | { name: 'ranked'; editing: boolean } | { name: 'missions' } | { name: 'stats' } | { name: 'codex' } | { name: 'incident'; watch: Watch }
   | { name: 'raid'; fight: Fight } | { name: 'replay'; replay: Replay } | { name: 'logs'; list: DefenseRecord[] } | { name: 'ranking'; list: Rank[] };
 
 const WINDOWS: Record<Screen['name'], string> = {
   title: '', home: '受信トレイ', defense: 'セキュリティ管理', tools: '攻撃ツール', targets: '侵入先の一覧', ranked: 'ランク戦', missions: '依頼',
-  stats: '戦績', codex: '図鑑', raid: '侵入コンソール', replay: '監視ログの再生', logs: '監視ログ', ranking: '全国ランキング',
+  stats: '戦績', codex: '図鑑', incident: '緊急対応', raid: '侵入コンソール', replay: '監視ログの再生', logs: '監視ログ', ranking: '全国ランキング',
 };
 
 export function startApp(root: HTMLElement, backend: Backend): void {
@@ -47,6 +54,7 @@ export function startApp(root: HTMLElement, backend: Backend): void {
   let printer = 0;
   /** 選択画面で答えを待っている操作 */
   let asking: Action | null = null;
+  let attack = 0;
   applySettings(settings);
 
   const sound = (name: Parameters<typeof play>[0]) => play(name, settings.volume);
@@ -82,7 +90,8 @@ export function startApp(root: HTMLElement, backend: Backend): void {
       case 'defense': return ui.defenseHtml(p, s.selected);
       case 'tools': return ui.toolsHtml(p);
       case 'targets': return ui.targetsHtml(s.list);
-      case 'ranked': return home.rankedHtml(p, s.editing);
+      case 'ranked': return s.editing ? defend.layoutHtml(p) : home.rankedHtml(p);
+      case 'incident': return s.watch.incident ? defend.incidentHtml(s.watch.incident, s.watch.selected, s.watch.cooling) : defend.briefingHtml(p);
       case 'missions': return home.missionsHtml(p);
       case 'stats': return home.statsHtml(p);
       case 'codex': return home.codexHtml();
@@ -114,7 +123,12 @@ export function startApp(root: HTMLElement, backend: Backend): void {
     panel.scrollTop = scroll;
     const fight = s.name === 'raid' ? s.fight : s.name === 'replay' ? s.replay : null;
     const layout = s.name === 'ranked' && s.editing;
-    if (fight || s.name === 'defense' || layout) {
+    const watch = s.name === 'incident' ? s.watch.incident : null;
+    if (watch) {
+      // 守る側に見えるのは、分かった分だけ
+      const seen = { ...watch.battle, access: Object.fromEntries(HOST_IDS.map((h) => [h, watch.known[h] ?? 0])) as Record<HostId, number>, scanned: [], taken: [], encrypted: [] };
+      el('stage').innerHTML = mapSvg({ mode: 'raid', defense: watch.battle.defense, battle: seen, selected: s.name === 'incident' ? s.watch.selected : '', active: '', attacking: false });
+    } else if (fight || s.name === 'defense' || layout) {
       el('stage').innerHTML = mapSvg({
         mode: fight ? 'raid' : 'own',
         defense: fight ? fight.battle.defense : layout ? player.layout : player.defense,
@@ -126,11 +140,13 @@ export function startApp(root: HTMLElement, backend: Backend): void {
       const guide = s.name === 'raid' && s.fight.lesson !== null ? STEPS[s.fight.lesson] : undefined;
       if (guide) el('stage').querySelector(`[data-id="${guide.host}"]`)?.classList.add('guide');
     } else el('stage').innerHTML = home.desktopHtml(player);
-    el('prompt').hidden = s.name !== 'raid';
+    el('prompt').hidden = s.name !== 'raid' && !watch;
+    input.placeholder = watch ? 'inspect pc / isolate db / help' : 'scan web / help';
   }
 
   function show(next: Screen): void {
     stopPrinting();
+    window.clearTimeout(attack);
     asking = null;
     screen = next;
     el('log').innerHTML = '';
@@ -170,6 +186,67 @@ export function startApp(root: HTMLElement, backend: Backend): void {
     if (!printer) step();
   }
 
+  /** 攻撃者は、こちらが考えている間も進んでくる */
+  function schedule(watch: Watch): void {
+    attack = window.setTimeout(() => {
+      if (screen.name !== 'incident' || screen.watch !== watch || !watch.incident) return;
+      // 別のタブを見ている間や、画面を重ねて開いている間は止める
+      if (!document.hidden && !el('modal').innerHTML) {
+        const lines = attackerTurn(watch.incident);
+        lines.forEach(write);
+        if (lines.some((l) => l.kind === 'alert')) sound('alert');
+        render();
+      }
+      if (watch.incident.over) conclude(watch.incident);
+      else schedule(watch);
+    }, TEMPO[settings.tempo]);
+  }
+
+  function startWatch(watch: Watch): void {
+    if (!player) return;
+    const strength = levelOf(player.xp) >= 4 ? 3 : 2;
+    const tools = Object.fromEntries(Object.keys(player.tools).map((t) => [t, t === 'stealth' ? 1 : strength])) as Player['tools'];
+    watch.incident = startIncident(player.defense, tools, Math.floor(Math.random() * 1e9));
+    el('log').innerHTML = '';
+    write({ kind: 'alert', text: `SIEM: ${watch.incident.battle.world.company}(${watch.incident.battle.world.kind})の境界で不審な通信を検知。インシデント対応を開始してください。` });
+    write({ kind: 'info', text: 'help で対応コマンドの一覧を表示します。' });
+    schedule(watch);
+  }
+
+  function counter(id: ResponseId, host: HostId): void {
+    if (screen.name !== 'incident' || !screen.watch.incident || screen.watch.cooling) return;
+    const watch = screen.watch;
+    const incident = screen.watch.incident;
+    write({ kind: 'cmd' as const, text: `$ ${id}${id === 'block' ? '' : ` ${host}`}` });
+    const { error, lines } = respond(incident, id, host);
+    if (error) return toast(error);
+    lines.forEach(write);
+    sound('ok');
+    if (incident.over) {
+      render();
+      return conclude(incident);
+    }
+    watch.cooling = true;
+    render();
+    window.setTimeout(() => {
+      watch.cooling = false;
+      if (screen.name === 'incident' && screen.watch === watch) render();
+    }, RESPONSE_COOLDOWN);
+  }
+
+  function conclude(incident: Incident): void {
+    const grade = incident.over;
+    if (!grade) return;
+    window.clearTimeout(attack);
+    sound(grade === 'S' || grade === 'A' ? 'win' : 'alert');
+    void run(async () => {
+      const before = player?.coins ?? 0;
+      const result = await backend.command({ type: 'incident', grade });
+      player = result.player;
+      modal(defend.incidentResultHtml(grade, incident.impact, incident.battle.taken.length > 0, result.error || `報酬: 資金 +${result.player.coins - before} と経験値`));
+    });
+  }
+
   function operate(action: Action): void {
     if (screen.name !== 'raid' || queue.length || screen.fight.finished) return;
     const fight = screen.fight;
@@ -184,7 +261,7 @@ export function startApp(root: HTMLElement, backend: Backend): void {
     if (puzzle && action.choice === undefined) {
       asking = action;
       render();
-      return modal(ui.choiceHtml(`${ACTIONS[action.type].name}: ${HOSTS[action.host].name}`, puzzle));
+      return modal(ui.choiceHtml(`${ACTIONS[action.type].name}: ${fight.battle.world.hosts[action.host].name}`, puzzle));
     }
     // 研修では失敗させず、手がかりをもう一度読んでもらう
     if (lesson && !succeeds(fight.battle, action)) return toast('それは違うようです。手がかりをもう一度読んでみましょう。');
@@ -211,7 +288,7 @@ export function startApp(root: HTMLElement, backend: Backend): void {
     const first = player && !player.tutorialDone;
     void run(async () => {
       if (first) player = (await backend.command({ type: 'tutorial' })).player;
-      modal(ui.confirmHtml('研修を修了しました', `データの持ち出しに成功しました。${first ? '報酬の資金を支給しました。' : ''}<br>次は、自社の守りを固めるか、通常ハッキングで腕試しを。`, 'home', 'ホームへ'));
+      modal(ui.lessonDoneHtml(Boolean(first)));
     });
   }
 
@@ -267,6 +344,12 @@ export function startApp(root: HTMLElement, backend: Backend): void {
   /** 端末に打たれた文字を、操作に直す */
   function typed(text: string): void {
     const [verb = '', target = '', number = ''] = text.trim().toLowerCase().split(/\s+/);
+    if (screen.name === 'incident' && screen.watch.incident) {
+      if (verb === 'help') return write({ kind: 'info', text: `コマンド: ${RESPONSE_IDS.map((r) => `${r}(${RESPONSES[r].name})`).join(' / ')}  例) inspect db` });
+      const host = (target || screen.watch.selected) as HostId;
+      if (!RESPONSE_IDS.includes(verb as ResponseId) || !(host in HOSTS)) return write({ kind: 'fail', text: `${verb}: コマンドが見つかりません。help で一覧を表示します。` });
+      return counter(verb as ResponseId, host);
+    }
     if (!verb || screen.name !== 'raid') return;
     const battle = screen.fight.battle;
     if (verb === 'help') {
@@ -318,6 +401,9 @@ export function startApp(root: HTMLElement, backend: Backend): void {
     sound('key');
     // 攻撃の途中で別の画面へ移ると戦果が宙に浮くので、切断を通してもらう
     if (s.name === 'raid' && s.fight.lesson === null && !s.fight.finished && s.fight.actions.length && name === 'home') return disconnect();
+    if (player && (name === 'incident' || name === 'ranked') && !unlocked(player, name as UnlockId)) {
+      return toast(`レベル${unlockLevel(name as UnlockId)}で解放されます。${name === 'incident' ? 'チュートリアルか、通常ハッキングで経験値がもらえます。' : '通常ハッキングや緊急対応で経験値を集めましょう。'}`);
+    }
     switch (name) {
       case 'portrait': document.body.classList.add('allow-portrait'); return;
       case 'enter': goHome(); return;
@@ -373,9 +459,13 @@ export function startApp(root: HTMLElement, backend: Backend): void {
         return;
       }
       case 'claim': command({ type: 'claim', mission: id as MissionId }); return;
+      case 'incident': modal(''); show({ name: 'incident', watch: { incident: null, selected: 'pc', cooling: false } }); break;
+      case 'incident-start': if (s.name === 'incident') { startWatch(s.watch); render(); } return;
+      case 'respond': if (s.name === 'incident') counter(id as ResponseId, s.watch.selected); return;
       case 'host': {
         const host = id as HostId;
-        if (s.name === 'raid') s.fight.selected = host;
+        if (s.name === 'incident') s.watch.selected = host;
+        else if (s.name === 'raid') s.fight.selected = host;
         else if (s.name === 'defense') s.selected = host;
         else return;
         break;
@@ -391,8 +481,13 @@ export function startApp(root: HTMLElement, backend: Backend): void {
       case 'raid':
         void run(async () => {
           const raid = await backend.startRaid(id);
-          show({ name: 'raid', fight: { battle: createBattle(raid.target.defense, raid.tools, raid.seed), raid, actions: [], selected: 'web', finished: false, lesson: null } });
+          show({ name: 'raid', fight: { battle: createBattle(raid.target.defense, raid.tools, raid.seed, raid), raid, actions: [], selected: 'web', finished: false, lesson: null } });
           write({ kind: 'info', text: `接続を匿名化しました。対象: ${raid.target.name} の社内ネットワーク(${raid.target.mode === 'ranked' ? 'ランク戦' : '通常戦'})` });
+          if (screen.name === 'raid') {
+            const { world } = screen.fight.battle;
+            const condition = conditionOf(raid.seed);
+            write({ kind: 'info', text: `業種: ${world.kind}(${world.company}) / 状況: ${condition.name}。${condition.text}` });
+          }
           write({ kind: 'info', text: 'help でコマンド一覧を表示します。' });
           if (window.matchMedia('(pointer: fine)').matches) window.setTimeout(() => input.focus(), 0);
         });
@@ -405,7 +500,7 @@ export function startApp(root: HTMLElement, backend: Backend): void {
       case 'replay': {
         const record = s.name === 'logs' ? s.list.find((d) => d.id === id) : undefined;
         if (!record) return;
-        const replay: Replay = { battle: simulate(record.defense, record.tools, [], record.seed), record, next: 0, selected: 'web' };
+        const replay: Replay = { battle: simulate(record.defense, record.tools, [], record.seed, record), record, next: 0, selected: 'web' };
         show({ name: 'replay', replay });
         render();
         playNext(replay);

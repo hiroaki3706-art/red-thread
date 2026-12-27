@@ -2,6 +2,7 @@
 export interface Settings {
   volume: 'off' | 'low' | 'mid' | 'high';
   speed: 'slow' | 'normal' | 'instant';
+  tempo: 'slow' | 'normal' | 'fast';
   text: 'small' | 'normal' | 'large';
   accent: 'green' | 'blue' | 'amber';
   scanlines: 'on' | 'off';
@@ -10,11 +11,12 @@ export interface Settings {
   hints: 'on' | 'off';
 }
 
-export const DEFAULTS: Settings = { volume: 'mid', speed: 'normal', text: 'normal', accent: 'green', scanlines: 'on', motion: 'on', confirm: 'on', hints: 'on' };
+export const DEFAULTS: Settings = { volume: 'mid', speed: 'normal', tempo: 'normal', text: 'normal', accent: 'green', scanlines: 'on', motion: 'on', confirm: 'on', hints: 'on' };
 
 export const CHOICES: { [K in keyof Settings]: { label: string; options: [Settings[K], string][] } } = {
   volume: { label: '効果音の音量', options: [['off', 'なし'], ['low', '小'], ['mid', '中'], ['high', '大']] },
   speed: { label: '端末の表示速度', options: [['slow', 'ゆっくり'], ['normal', 'ふつう'], ['instant', '一瞬']] },
+  tempo: { label: '緊急対応の速さ', options: [['slow', 'ゆっくり'], ['normal', 'ふつう'], ['fast', '速い']] },
   text: { label: '文字の大きさ', options: [['small', '小'], ['normal', '中'], ['large', '大']] },
   accent: { label: '画面の色', options: [['green', '緑'], ['blue', '青'], ['amber', '橙']] },
   scanlines: { label: '走査線(モニター風の縞)', options: [['on', 'あり'], ['off', 'なし']] },

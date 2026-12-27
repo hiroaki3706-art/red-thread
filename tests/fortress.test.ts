@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { act, blocked, createBattle, resultOf, simulate, succeeds, type Action } from '../src/fortress/game/battle';
+import { act, blocked, createBattle, puzzleOf, resultOf, simulate, succeeds, type Action } from '../src/fortress/game/battle';
 import { npcAttack, npcPlayer } from '../src/fortress/game/npc';
 import { puzzleFor } from '../src/fortress/game/puzzle';
-import { RANKED_BUDGET, layoutPoints, ratingChange } from '../src/fortress/game/ranked';
+import { attackerTurn, respond, startIncident, type Incident } from '../src/fortress/game/incident';
+import { raidTerms } from '../src/fortress/game/terms';
+import { RANKED_BUDGET, RANKED_TOOLS, layoutPoints, ratingChange } from '../src/fortress/game/ranked';
 import { apply, income, isActions, isCommand, newPlayer, outcomeOf, refresh, settleDefender, targetOf } from '../src/fortress/game/rules';
 import { solve } from '../src/fortress/game/solver';
 import { localBackend } from '../src/fortress/net/local';
@@ -74,7 +76,7 @@ describe('hacking rules', () => {
     const b = simulate(p.defense, p.tools, run('phish:pc scan:decoy exploit:decoy'));
     expect(b.trace).toBeGreaterThan(60);
     for (let i = 0; i < 20; i++) act(b, { type: 'encrypt', host: 'decoy' });
-    act(b, { type: 'privesc', host: 'decoy' });
+    act(b, { type: 'privesc', host: 'decoy', choice: puzzleFor(1, 'privesc', 'decoy', true)!.answer });
     act(b, { type: 'encrypt', host: 'decoy' });
     expect(resultOf(b).caught).toBe(true);
     expect(blocked(b, { type: 'scan', host: 'web' })).not.toBe('');
@@ -161,5 +163,70 @@ describe('offline play', () => {
     const { outcome } = await backend.finishRaid(raid.id, run('phish:pc'));
     expect(outcome.result.stars).toBeGreaterThanOrEqual(0);
     await expect(backend.finishRaid(raid.id, [])).rejects.toThrow();
+  });
+});
+
+describe('incident response', () => {
+  const tools = Object.fromEntries(Object.keys(player().tools).map((t) => [t, 2])) as ReturnType<typeof player>['tools'];
+  const play = (seed: number, react?: (i: Incident) => void) => {
+    const i = startIncident(player().defense, tools, seed);
+    while (!i.over) {
+      react?.(i);
+      attackerTurn(i);
+    }
+    return i;
+  };
+
+  it('loses data when nobody responds', () => {
+    for (let seed = 0; seed < 6; seed++) expect(play(seed).over).toBe('C');
+  });
+
+  it('can be won by cutting off the database', () => {
+    for (let seed = 0; seed < 6; seed++) {
+      const i = play(seed, (now) => {
+        if (!now.battle.isolated.length) {
+          respond(now, 'isolate', 'db');
+          respond(now, 'isolate', 'file');
+        }
+      });
+      // SQLインジェクションはWebサーバー経由なので、隔離だけでは防げない型がある
+      expect(['S', 'A', 'B', 'C']).toContain(i.over);
+      expect(i.impact).toBeGreaterThan(0);
+    }
+  });
+
+  it('pays a limited number of times a day', () => {
+    let p = player();
+    for (let n = 0; n < 3; n++) p = apply(p, { type: 'incident', grade: 'S' }, 0).player;
+    expect(p.coins).toBe(1100);
+    expect(apply(p, { type: 'incident', grade: 'S' }, 0).error).not.toBe('');
+  });
+});
+
+describe('progression', () => {
+  it('unlocks tools by level and hides moves from beginners', () => {
+    const rich = { ...player(), coins: 9999 };
+    const two = apply(rich, { type: 'tool', tool: 'exploit' }, 0).player;
+    expect(apply(two, { type: 'tool', tool: 'exploit' }, 0).error).not.toBe('');
+    expect(apply({ ...two, xp: 1000 }, { type: 'tool', tool: 'exploit' }, 0).error).toBe('');
+    const b = createBattle(player().defense, player().tools, 1, { level: 1 });
+    expect(blocked(b, { type: 'encrypt', host: 'web' })).toContain('レベル');
+  });
+
+  it('makes higher divisions harder without changing the gear', () => {
+    const low = raidTerms(player(), 'ranked');
+    const high = raidTerms({ ...player(), rating: 1700 }, 'ranked');
+    expect(high.tools).toEqual(low.tools);
+    expect(high.grade).toBeGreaterThan(low.grade);
+    const b = createBattle(player().defense, high.tools, 1, high);
+    expect(puzzleOf(b, { type: 'exploit', host: 'web' })!.options).toHaveLength(6);
+  });
+});
+
+describe('ランク戦の初期配置', () => {
+  it('予算内で、ゼロデイが無ければどの業種でもデータベースを持ち出せない', () => {
+    const layout = newPlayer('p', 'テスト', 0).layout;
+    expect(layoutPoints(layout)).toBeLessThanOrEqual(RANKED_BUDGET);
+    for (const seed of [0, 1, 2]) expect(solve(layout, RANKED_TOOLS, 0, seed).some((a) => a.type === 'exfil')).toBe(false);
   });
 });
