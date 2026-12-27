@@ -8,6 +8,14 @@ export const OUTCOME_LABEL: Record<Outcome, string> = {
   exposed: '嘘がバレて論破',
 };
 
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+
+/** 公開先で開いているときだけ、遊べるURLをシェア文に足す */
+export function withPlayUrl(text: string, pageUrl: string): string {
+  const url = new URL(pageUrl);
+  return LOCAL_HOSTS.includes(url.hostname) ? text : `${text}\n${url.origin}`;
+}
+
 export function buildShareText(stage: Stage, outcome: Outcome, rank: Rank, nickname: string, worstLie: string): string {
   return [
     `【${APP_NAME}】ステージ${stage.number}「${stage.title}」`,

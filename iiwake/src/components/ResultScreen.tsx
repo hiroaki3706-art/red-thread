@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { OUTCOME_LABEL } from '@/lib/game/share';
+import { OUTCOME_LABEL, withPlayUrl } from '@/lib/game/share';
 import { nextStage } from '@/lib/game/stages';
 import type { Outcome, ResultSummary, Stage } from '@/lib/game/types';
 
@@ -21,10 +21,12 @@ export function ResultScreen({ stage, outcome, result, onRestart }: ResultScreen
   const [copyState, setCopyState] = useState<'idle' | 'done' | 'failed'>('idle');
   const following = nextStage(stage);
   const cleared = outcome === 'cleared';
+  // この画面はブラウザでだけ描画される
+  const shareText = withPlayUrl(result.shareText, window.location.href);
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(result.shareText);
+      await navigator.clipboard.writeText(shareText);
       setCopyState('done');
     } catch {
       setCopyState('failed');
@@ -45,8 +47,8 @@ export function ResultScreen({ stage, outcome, result, onRestart }: ResultScreen
         )}
       </div>
 
-      <pre className="rounded-xl bg-ink/5 p-3 text-xs break-words whitespace-pre-wrap">{result.shareText}</pre>
-      <a href={SHARE_URL + encodeURIComponent(result.shareText)} target="_blank" rel="noopener noreferrer" className={`${button} bg-ink text-white`}>
+      <pre className="rounded-xl bg-ink/5 p-3 text-xs break-words whitespace-pre-wrap">{shareText}</pre>
+      <a href={SHARE_URL + encodeURIComponent(shareText)} target="_blank" rel="noopener noreferrer" className={`${button} bg-ink text-white`}>
         Xでシェアする
       </a>
       <button type="button" onClick={copy} className={`${button} bg-white`}>

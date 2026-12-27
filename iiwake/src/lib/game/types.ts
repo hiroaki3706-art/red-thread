@@ -66,6 +66,8 @@ export interface TurnRecord {
   text: string;
   cardIds: string[];
   judgement: Judgement;
+  /** サーバーが付ける署名。判定やそれまでの会話が書き換えられていないかを確かめる */
+  seal: string;
 }
 
 export type Outcome = 'cleared' | 'timeout' | 'enraged' | 'exposed';
@@ -79,7 +81,12 @@ export interface GameState {
   outcome: Outcome | null;
 }
 
-export type Rank = 'S' | 'A' | 'B' | 'C' | 'D';
+/** 1ターンの判定としてサーバーが返すもの */
+export type SealedJudgement = Pick<TurnRecord, 'judgement' | 'seal'>;
+
+/** 良い順 */
+export const RANKS = ['S', 'A', 'B', 'C', 'D'] as const;
+export type Rank = (typeof RANKS)[number];
 
 export interface ResultSummary {
   rank: Rank;

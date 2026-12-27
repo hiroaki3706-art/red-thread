@@ -9,7 +9,7 @@ import { applyTurn, createGame } from '@/lib/game/rules';
 import type { Stage } from '@/lib/game/types';
 
 const freshSave = (stage: Stage): SaveData => ({
-  version: 1,
+  version: 2,
   game: createGame(stage, dealHand()),
   draft: '',
   result: null,
@@ -50,18 +50,16 @@ export function useGame(stage: Stage) {
     setError(null);
     setPendingText(text);
     try {
-      const judgement = await requestTurn({
+      const sealed = await requestTurn({
         stageId: stage.id,
         history: game.history,
-        anger: game.anger,
-        credibility: game.credibility,
         text,
         cardIds,
       });
       if (ticket !== session.current) return;
       setSave((current) => ({
         ...current,
-        game: applyTurn(stage, current.game, { text, cardIds, judgement }),
+        game: applyTurn(stage, current.game, { text, cardIds, ...sealed }),
         draft: '',
       }));
       setSelected([]);
@@ -82,13 +80,7 @@ export function useGame(stage: Stage) {
     setError(null);
     setLoadingResult(true);
     try {
-      const summary = await requestResult({
-        stageId: stage.id,
-        history: game.history,
-        anger: game.anger,
-        credibility: game.credibility,
-        outcome: game.outcome,
-      });
+      const summary = await requestResult({ stageId: stage.id, history: game.history });
       if (ticket !== session.current) return;
       recordRank(stage.id, summary.rank);
       setSave((current) => ({ ...current, result: summary }));

@@ -42,7 +42,7 @@ export function GameScreen({ stageId, mode }: { stageId: string; mode: JudgeMode
             <button type="button" onClick={restart} className="underline">最初から</button>
           </div>
           <div className="flex items-center gap-3">
-            <div className="h-20 w-20 shrink-0">
+            <div className="h-14 w-14 shrink-0 sm:h-20 sm:w-20">
               <OpponentFace look={stage.opponent.look} emotion={emotion} name={stage.opponent.name} />
             </div>
             <div className="min-w-0 flex-1 space-y-1">

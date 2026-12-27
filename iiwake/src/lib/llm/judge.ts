@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { weaknessFound } from '@/lib/game/events';
 import { enforceRules, rankOf } from '@/lib/game/rules';
-import { judgementSchema, type ResultRequest, type TurnRequest } from '@/lib/game/schema';
+import { judgementSchema, type ResultInput, type TurnInput } from '@/lib/game/schema';
 import { buildShareText } from '@/lib/game/share';
 import { findStage } from '@/lib/game/stages';
 import type { Judgement, ResultSummary } from '@/lib/game/types';
@@ -22,14 +22,14 @@ const llmJudgementSchema = judgementSchema.extend({
 
 const llmSummarySchema = z.object({ nickname: clip(30), comment: clip(200), worstLie: clip(40) });
 
-export async function judgeTurn(config: LlmConfig | null, request: TurnRequest): Promise<Judgement> {
+export async function judgeTurn(config: LlmConfig | null, request: TurnInput): Promise<Judgement> {
   const raw = config
     ? llmJudgementSchema.parse(await generateJson(config, buildTurnPrompt(request)))
     : mockJudge(request);
   return enforceRules(raw, request.cardIds, weaknessFound(request.history));
 }
 
-export async function summarize(config: LlmConfig | null, request: ResultRequest): Promise<ResultSummary> {
+export async function summarize(config: LlmConfig | null, request: ResultInput): Promise<ResultSummary> {
   const stage = findStage(request.stageId)!;
   const { nickname, comment, worstLie } = config
     ? llmSummarySchema.parse(await generateJson(config, buildResultPrompt(request)))

@@ -20,7 +20,7 @@ const judgement = (override: Partial<Judgement> = {}): Judgement => ({
   ...override,
 });
 
-const turn = (override: Partial<Judgement> = {}): TurnRecord => ({ text: 'テスト', cardIds: [], judgement: judgement(override) });
+const turn = (override: Partial<Judgement> = {}): TurnRecord => ({ text: 'テスト', cardIds: [], judgement: judgement(override), seal: '' });
 
 describe('途中の出来事', () => {
   it('どのステージも、証拠と尋問が最後のターンより前に出る', () => {

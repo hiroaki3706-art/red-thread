@@ -22,7 +22,7 @@ const judgement = (override: Partial<Judgement> = {}): Judgement => ({
 
 const play = (deltas: Partial<Judgement>[]) =>
   deltas.reduce(
-    (state, delta) => applyTurn(stage, state, { text: 'テスト', cardIds: [], judgement: judgement(delta) }),
+    (state, delta) => applyTurn(stage, state, { text: 'テスト', cardIds: [], judgement: judgement(delta), seal: '' }),
     createGame(stage, dealHand()),
   );
 

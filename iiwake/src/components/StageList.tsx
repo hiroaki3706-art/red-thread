@@ -15,7 +15,7 @@ export function StageList() {
   const raw = useSyncExternalStore(subscribe, readBestRaw, () => '{}');
   let best: Record<string, Rank> = {};
   try {
-    best = JSON.parse(raw);
+    best = JSON.parse(raw) ?? {};
   } catch {
     // 壊れた記録は表示しない
   }

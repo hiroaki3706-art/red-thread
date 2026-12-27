@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { applyTurn, createGame } from '@/lib/game/rules';
-import type { TurnRequest } from '@/lib/game/schema';
+import type { TurnInput } from '@/lib/game/schema';
 import { findStage, STAGES } from '@/lib/game/stages';
 import { judgeTurn, summarize } from '@/lib/llm/judge';
 import { MOCK_QUESTIONS } from '@/lib/llm/mockLines';
 import { resolveLlmConfig } from '@/lib/llm/providers';
 import { CARDS } from '@/lib/game/cards';
 
-const request = (override: Partial<TurnRequest>): TurnRequest => ({
+const request = (override: Partial<TurnInput>): TurnInput => ({
   stageId: 'misfire',
   history: [],
   anger: 70,
@@ -24,7 +24,7 @@ async function playThrough(stageId: string, plays: { text: string; cardIds: stri
   for (const play of plays) {
     if (state.outcome) break;
     const judgement = await judgeTurn(null, { stageId, history: state.history, anger: state.anger, credibility: state.credibility, ...play });
-    state = applyTurn(stage, state, { ...play, judgement });
+    state = applyTurn(stage, state, { ...play, judgement, seal: '' });
   }
   return state;
 }

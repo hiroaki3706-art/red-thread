@@ -1,5 +1,5 @@
 import type { ResultRequest, TurnRequest } from '@/lib/game/schema';
-import type { Judgement, ResultSummary } from '@/lib/game/types';
+import type { ResultSummary, SealedJudgement } from '@/lib/game/types';
 
 const OFFLINE_MESSAGE = 'サーバーにつながりませんでした。通信環境を確かめて、もう一度送ってください。';
 
@@ -19,5 +19,5 @@ async function post<T>(url: string, body: unknown): Promise<T> {
   return data;
 }
 
-export const requestTurn = (body: TurnRequest) => post<Judgement>('/api/turn', body);
+export const requestTurn = (body: TurnRequest) => post<SealedJudgement>('/api/turn', body);
 export const requestResult = (body: ResultRequest) => post<ResultSummary>('/api/result', body);

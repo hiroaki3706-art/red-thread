@@ -4,7 +4,7 @@
  */
 import { cardsByIds, findCard } from '@/lib/game/cards';
 import { BOLD_CARD_COST } from '@/lib/game/constants';
-import type { ResultRequest, TurnRequest } from '@/lib/game/schema';
+import type { ResultInput, TurnInput } from '@/lib/game/schema';
 import { activeFacts, weaknessFound } from '@/lib/game/events';
 import { enforceRules } from '@/lib/game/rules';
 import { findStage } from '@/lib/game/stages';
@@ -52,7 +52,7 @@ function comment(delta: number, contradiction: boolean, length: number): string 
   return delta <= -18 ? 'かなり効いている。この路線を崩さずに。' : '苦しいが、一応筋は通っている。';
 }
 
-export function mockJudge(request: TurnRequest): Judgement {
+export function mockJudge(request: TurnInput): Judgement {
   const stage = findStage(request.stageId)!;
   const { text, cardIds, history } = request;
   const cards = cardsByIds(cardIds);
@@ -124,7 +124,7 @@ const COMMENTS = {
   exposed: '嘘と嘘がぶつかった。前に何を言ったか、付箋を見直そう。',
 } as const;
 
-export function mockSummary(request: ResultRequest) {
+export function mockSummary(request: ResultInput) {
   const lies = request.history.map((turn) => turn.judgement).filter((judgement) => judgement.newLieTag);
   const worst = [...lies].sort((a, b) => a.credibilityDelta - b.credibilityDelta)[0];
   return {

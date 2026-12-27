@@ -35,9 +35,19 @@ export function Composer({ hand, selected, draft, sending, canSend, isLastTurn, 
         onSend();
       }}
     >
-      <p className="text-[11px] text-ink/60">
+      <p className={`text-[11px] text-ink/60 ${selected.length > 0 ? 'hidden sm:block' : ''}`}>
         手札（{MAX_CARDS_PER_TURN}枚まで・使い切り）　<span className="text-alarm">赤</span>は強引な嘘：効果大だが信用が減る
       </p>
+      {/* スマホはカード内に説明が入らず、ツールチップも出せないので、選んだカードの説明をここに出す */}
+      {selected.length > 0 && (
+        <ul className="text-[11px] text-ink/70 sm:hidden" aria-live="polite">
+          {selected.map((id) => (
+            <li key={id}>
+              <b>{findCard(id)?.label}</b>：{findCard(id)?.hint}
+            </li>
+          ))}
+        </ul>
+      )}
       <ul className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
         {hand.map((id, index) => {
           const card = findCard(id);
@@ -52,7 +62,7 @@ export function Composer({ hand, selected, draft, sending, canSend, isLastTurn, 
                 disabled={sending || (!active && selected.length >= MAX_CARDS_PER_TURN)}
                 onClick={() => onToggle(id)}
                 title={`${card.hint}（キー${index + 1}）`}
-                className={`flex h-full min-h-14 w-full flex-col items-center justify-center rounded-lg border-2 px-1 py-1 text-center text-xs leading-tight font-bold transition disabled:opacity-40 ${
+                className={`flex h-full min-h-11 w-full sm:min-h-14 flex-col items-center justify-center rounded-lg border-2 px-1 py-1 text-center text-xs leading-tight font-bold transition disabled:opacity-40 ${
                   bold ? 'border-alarm' : 'border-ink/40'
                 } ${active ? '-translate-y-1 bg-note shadow-md' : 'bg-white'}`}
               >
@@ -89,8 +99,8 @@ export function Composer({ hand, selected, draft, sending, canSend, isLastTurn, 
           {sending ? '判定中…' : isLastTurn ? '最後の言い訳' : '言い訳する'}
         </button>
       </div>
-      <p className="flex justify-between text-[11px] text-ink/50">
-        <span>⌘/Ctrl＋Enterで送信・数字キーでカード選択</span>
+      <p className="flex justify-between text-[11px] leading-none text-ink/50">
+        <span className="pointer-coarse:invisible">⌘/Ctrl＋Enterで送信・数字キーでカード選択</span>
         <span className="tabular-nums">{draft.length}/{TEXT_MAX_LENGTH}</span>
       </p>
     </form>

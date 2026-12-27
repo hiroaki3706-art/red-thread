@@ -42,13 +42,17 @@ interface ChatLogProps {
 
 export function ChatLog({ stage, history, pendingText, pendingCards, ended: finished }: ChatLogProps) {
   const end = useRef<HTMLDivElement>(null);
+  const lastScore = useRef<HTMLDivElement>(null);
   // 全ターン終えた後も、途中で出た証拠や尋問は会話に残す
   const ended = finished && history.length < stage.maxTurns;
   const started = history.length > 0 || pendingText !== null;
 
   useEffect(() => {
-    // 開始直後は状況説明が読めるよう、送信後だけ下へ送る
-    if (started) end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+    // 開始直後は状況説明が読めるよう、送信後だけ動かす。
+    // 返事が届いたら採点の行を上端にして、採点と返事の両方が目に入るようにする
+    if (!started) return;
+    if (pendingText !== null) end.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+    else lastScore.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }, [started, history.length, pendingText]);
 
   return (
@@ -58,7 +62,7 @@ export function ChatLog({ stage, history, pendingText, pendingCards, ended: fini
       {history.map((turn, index) => (
         <div key={index} className="space-y-2">
           <PlayerBubble text={turn.text} cardIds={turn.cardIds} />
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+          <div ref={index === history.length - 1 ? lastScore : undefined} className="flex scroll-mt-2 flex-wrap items-center gap-1.5 text-[11px] font-bold">
             <span className={`rounded-full px-2 py-0.5 text-white ${turn.judgement.angerDelta > 0 ? 'bg-alarm' : 'bg-emerald-700'}`}>
               怒り {signed(turn.judgement.angerDelta)}
             </span>
