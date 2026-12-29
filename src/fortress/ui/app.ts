@@ -24,6 +24,7 @@ import * as ui from './panels';
 import { applySettings, loadSettings, saveSettings, type Settings } from './settings';
 import { play } from './sound';
 import { STEPS, TUTORIAL_SEED } from './tutorial';
+import { track } from '../../metrics';
 
 const HELP_KEY = 'ops-help-seen';
 const LINE_DELAY: Record<Settings['speed'], number> = { slow: 420, normal: 170, instant: 0 };
@@ -66,6 +67,7 @@ export function startApp(root: HTMLElement, backend: Backend): void {
   let historyAt = 0;
   let pad = field.freshPad();
   applySettings(settings);
+  track('fortress', 'visit');
   const watching = watchController({
     backend,
     player: () => player,
@@ -271,6 +273,7 @@ export function startApp(root: HTMLElement, backend: Backend): void {
       const result = await backend.command({ type: 'story', chapter: index, ...proof });
       player = result.player;
       const gain = result.player.coins - before;
+      track('fortress', 'chapter_clear', `ch-${index + 1}`);
       sound('win');
       modal(story.clearHtml(CHAPTERS[index], index, `${result.error || `報酬: 資金 +${gain} と経験値`}${extra}`));
     });
@@ -278,6 +281,7 @@ export function startApp(root: HTMLElement, backend: Backend): void {
 
   function startChapter(index: number): void {
     const chapter = CHAPTERS[index];
+    track('fortress', 'start', `ch-${index + 1}`);
     modal('');
     if (chapter.kind === 'defend') {
       const watch: Watch = { ...newWatch(), practice: Boolean(chapter.practice), story: index };

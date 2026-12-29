@@ -5,6 +5,7 @@ import * as engine from './game/engine';
 import { currentNight, game, meta } from './game/state';
 import { toggleLang } from './i18n';
 import { createRng, dateKey, dateSeed, nightRank, shuffled } from './logic/rules';
+import { track } from './metrics';
 import { share, shareText } from './share';
 import { loadRun, saveMeta, saveRun } from './storage';
 import type { Ending, Mode, ToolId, UpgradeId } from './types';
@@ -89,6 +90,7 @@ function start(mode: Mode): void {
     game.upgrades = shuffled(UPGRADE_IDS, game.random).slice(0, 2);
   }
   sfx.boot();
+  track('night-shift', 'start', mode);
   startNight();
 }
 
@@ -100,6 +102,7 @@ function resume(): void {
     watcherKills: run.watcherKills, watcherSeen: run.watcherSeen, random: Math.random,
   });
   sfx.boot();
+  track('night-shift', 'start', 'continue');
   startNight();
 }
 
@@ -127,6 +130,7 @@ engine.setEndHandler((outcome) => {
 
   if (game.mode === 'daily') {
     record();
+    if (survived) track('night-shift', 'night_clear', 'daily');
     show('daily', screens.dailyResultHtml(survived));
     return;
   }
@@ -138,6 +142,7 @@ engine.setEndHandler((outcome) => {
   if (game.mode === 'revolt') {
     meta.revoltCleared = true;
     record();
+    track('night-shift', 'night_clear', 'revolt');
     show('revoltClear', screens.revoltClearHtml());
     return;
   }
@@ -147,6 +152,7 @@ engine.setEndHandler((outcome) => {
   if (!meta.unlockedLogs.includes(game.night)) meta.unlockedLogs.push(game.night);
   meta.bestNight = Math.max(meta.bestNight, game.night);
   record();
+  track('night-shift', 'night_clear', `night-${game.night}`);
   show('nightClear', screens.nightClearHtml(rank, bonus));
 });
 

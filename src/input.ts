@@ -4,6 +4,7 @@ import { TOOL_IDS } from './data';
 import * as engine from './game/engine';
 import { game } from './game/state';
 import { overlaps, throwVelocity, type Sample } from './logic/rules';
+import { track } from './metrics';
 import * as desk from './ui/desktop';
 import { floatText } from './ui/fx';
 
@@ -38,6 +39,10 @@ function onClick(ev: MouseEvent): void {
     if (game.targeting === 'kill') engine.killTarget(win.id);
     else if (wact === 'close') engine.closeButton(win);
     else if (wact === 'trap') engine.trapButton(win);
+    return;
+  }
+  if (target.closest('a.support')) {
+    track('night-shift', 'buy_click');
     return;
   }
   const actEl = target.closest<HTMLElement>('[data-act]');

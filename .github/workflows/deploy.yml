@@ -34,6 +34,8 @@ jobs:
           VITE_FORTRESS_API: ${{ vars.FORTRESS_API }}
           # GHOST PROCESS 製品版の購入ページ。未設定なら「準備中」と表示する
           VITE_GHOST_BUY_URL: ${{ vars.GHOST_BUY_URL }}
+          # 匿名集計イベントの送り先URL(collector/README.md)。未設定なら送信しない
+          VITE_METRICS_URL: ${{ vars.METRICS_URL }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist

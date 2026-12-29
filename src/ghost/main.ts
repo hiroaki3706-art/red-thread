@@ -1,8 +1,9 @@
 // 画面の切り替えと操作の受け付け。
 import './style.css';
 import { isMuted, sfx, toggleMute } from '../audio';
+import { track } from '../metrics';
 import { share } from '../virus/share';
-import { CHAPTERS } from './chapters';
+import { CHAPTERS, FULL_EDITION } from './chapters';
 import { best, loadSave, writeSave, type Save } from './save';
 import { act, grade, startSession, undo, type Action, type Session } from './session';
 import { barHtml, clearedHtml, destroyedHtml, newUi, shellHtml, tabsFor, titleHtml, workHtml, type Tab, type Ui } from './view';
@@ -99,6 +100,10 @@ function apply(action: Action): void {
     save.grades[index] = best(save.grades[index], grade(session.hints, session.mistakes));
     save.next = Math.max(save.next, index + 1);
     writeSave(save);
+    track('ghost', 'chapter_clear', `ch-${index + 1}`);
+    if (!FULL_EDITION && index === CHAPTERS.length - 1) {
+      track('ghost', 'demo_clear', `ch-${index + 1}`);
+    }
     sfx.morning();
   } else if (result.outcome === 'revived') sfx.error();
   else if (result.outcome === 'refused') sfx.spawn();
@@ -153,11 +158,21 @@ async function copyResult(): Promise<void> {
 }
 
 app.addEventListener('click', (event) => {
+  if ((event.target as HTMLElement).closest('a.buy')) {
+    track('ghost', 'buy_click');
+    return;
+  }
   const target = (event.target as HTMLElement).closest<HTMLElement>('[data-act]');
   if (!target || busy) return;
   const { act: name, id = '' } = target.dataset;
   switch (name) {
-    case 'start': sfx.boot(); startChapter(Number(id)); break;
+    case 'start': {
+      const next = Math.min(Math.max(Number(id) || 0, 0), CHAPTERS.length - 1);
+      sfx.boot();
+      track('ghost', 'start', `ch-${next + 1}`);
+      startChapter(next);
+      break;
+    }
     case 'title': showTitle(); break;
     case 'retry': startChapter(index); break;
     case 'tab': openTab(id as Tab); break;
@@ -205,3 +220,4 @@ document.addEventListener('keydown', (event) => {
 });
 
 showTitle();
+track('ghost', 'visit');

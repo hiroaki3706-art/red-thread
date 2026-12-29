@@ -438,6 +438,10 @@ html, body, #app {
   .mini-btn { padding: 4px 6px; }
   .desk-icon { width: 66px; font-size: 10px; }
   .icon-glyph { font-size: 26px; }
+  .win-close { width: 28px; height: 26px; font-size: 14px; line-height: 22px; }
+  .hud-score { font-size: 20px; right: 12px; bottom: 10px; }
+  .combo { font-size: 24px; min-height: 28px; }
+  .hint { bottom: 86px; max-width: 92%; font-size: 12px; padding: 6px 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

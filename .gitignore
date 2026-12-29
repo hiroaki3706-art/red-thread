@@ -4,3 +4,4 @@ release
 dist-ghost
 .DS_Store
 .wrangler
+collector/data

@@ -1,6 +1,7 @@
 // 画面の切り替え、操作の受け付け、時間の進行。
 import './style.css';
 import { sfx, toggleMute } from '../audio';
+import { track } from '../metrics';
 import { addWork, buy, loadProfile, reward, saveProfile, type Profile } from './base/profile';
 import { runCommand } from './console/run';
 import { generate } from './daily/generate';
@@ -407,6 +408,7 @@ function recordClear(view: View): void {
     if (!before.cleared) updateProfile(reward(profile, COINS.daily));
     view.daily.streak = record.streak;
     view.daily.cleared = true;
+    track('virus', 'chapter_clear', 'daily');
   } else {
     const mode = modeOf(view.index) as keyof Reached;
     const local = view.index - firstOf(mode);
@@ -415,6 +417,7 @@ function recordClear(view: View): void {
     reached[mode] = Math.max(reached[mode], Math.min(COUNTS[mode] - 1, local + 1));
     write(SAVE_KEYS[mode], reached[mode]);
     if (local === COUNTS[mode] - 1) write(DONE_KEYS[mode], 1);
+    track('virus', 'chapter_clear', `${mode}-${local + 1}`);
   }
 }
 
@@ -697,18 +700,27 @@ function copyWork(code: string): void {
 function navigate(name: string, id: string): boolean {
   switch (name) {
     case 'home': goHome(); return true;
-    case 'daily': leave(); show(dailyView()); return true;
+    case 'daily': leave(); track('virus', 'start', 'daily'); show(dailyView()); return true;
     case 'practice': leave(); show(dailyView(randomSeed())); return true;
     case 'story': {
       const mode = id as keyof Reached;
+      track('virus', 'start', `${mode}-${reached[mode] + 1}`);
       show(chapterView(firstOf(mode) + reached[mode]));
       return true;
     }
-    case 'jump': show(chapterView(Number(id))); return true;
+    case 'jump': {
+      const idx = Number(id);
+      const mode = modeOf(idx);
+      if (mode === 'easy' || mode === 'hard') {
+        track('virus', 'start', `${mode}-${idx - firstOf(mode) + 1}`);
+      }
+      show(chapterView(idx));
+      return true;
+    }
     case 'lobby': screen = { name: 'lobby', lobby: { kind: id as MatchKind, step: 'choose', code: '', error: '', points: profile.trophies } }; return true;
     case 'base': leave(); screen = { name: 'base' }; return true;
     case 'maker': leave(); screen = { name: 'maker', notice: '' }; return true;
-    case 'cpu': leave(); startHeist(id as Side, true, true); return true;
+    case 'cpu': leave(); track('virus', 'start', 'heist'); startHeist(id as Side, true, true); return true;
     case 'ed-add': {
       if (id === 'items') draft.items.push(newItem(draft.items.length + 1));
       else if (id === 'apps') draft.apps.push(newApp(draft.apps.length + 1));
@@ -917,3 +929,4 @@ window.addEventListener('hashchange', () => {
 window.setInterval(tick, TICK_MS);
 openFromUrl();
 render();
+track('virus', 'visit');
